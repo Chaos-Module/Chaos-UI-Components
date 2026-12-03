@@ -80,13 +80,13 @@ pub const THEME: Theme = Theme {
 // Alignments as LVGL numbers, kept here so callers do not re-derive them.
 pub const ALIGN_TOP_LEFT: u32 = 1;
 pub const ALIGN_TOP_MID: u32 = 2;
-pub const ALIGN_LEFT_MID: u32 = 8;
+pub const ALIGN_LEFT_MID: u32 = 7;
 pub const ALIGN_CENTER: u32 = 9;
-pub const ALIGN_RIGHT_MID: u32 = 10;
+pub const ALIGN_RIGHT_MID: u32 = 8;
 
 pub const FLAG_CLICKABLE: u32 = 0x0002;
 pub const FLAG_SCROLLABLE: u32 = 0x0010;
-pub const FLAG_EVENT_BUBBLE: u32 = 0x0400;
+pub const FLAG_EVENT_BUBBLE: u32 = 0x4000;
 
 // ===========================================================================
 // Backend: everything the components are allowed to touch
