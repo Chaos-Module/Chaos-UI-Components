@@ -351,6 +351,136 @@ pub unsafe fn switch_apply(b: &Backend, s: &mut Switch, on: bool) {
 }
 
 // ===========================================================================
+// Runtime layers over design-derived page images
+// ===========================================================================
+
+/// The small drawing surface P1 actually uses. A bitmap supplies the static
+/// design; these components supply live text, progress, and genuine hit targets.
+/// No component creates timers or retains the backend beyond a call.
+pub struct OverlayBackend {
+    pub text_create: unsafe extern "C" fn(*mut c_void, *const u8, i32, u8, u32, i32, i32) -> *mut c_void,
+    pub text_set: unsafe extern "C" fn(*mut c_void, *const u8),
+    pub hit_create: unsafe extern "C" fn(*mut c_void, i32, i32, i32, i32,
+        unsafe extern "C" fn(*mut c_void)) -> *mut c_void,
+    pub progress_create: unsafe extern "C" fn(*mut c_void, i32, i32, i32, i32) -> *mut c_void,
+    pub progress_set: unsafe extern "C" fn(*mut c_void, u32),
+}
+
+pub struct PageHeader {
+    pub clock: *mut c_void,
+    pub back: *mut c_void,
+}
+
+pub unsafe fn page_header(
+    b: &OverlayBackend, root: *mut c_void, on_back: unsafe extern "C" fn(*mut c_void),
+) -> PageHeader {
+    PageHeader {
+        clock: (b.text_create)(root, b"--:--\0".as_ptr(), 24, 153, ALIGN_TOP_MID, 0, 7),
+        back: (b.hit_create)(root, 6, 6, 72, 72, on_back),
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ReadoutSpec {
+    pub x: i32,
+    pub y: i32,
+    /// (x, y, width, height), relative to the same scrolling parent.
+    pub progress: Option<(i32, i32, i32, i32)>,
+}
+
+#[derive(Clone, Copy)]
+pub struct CardReadout {
+    pub value: *mut c_void,
+    pub progress: *mut c_void,
+}
+
+pub unsafe fn card_readout(b: &OverlayBackend, parent: *mut c_void, spec: ReadoutSpec) -> CardReadout {
+    let value = (b.text_create)(parent, b"--\0".as_ptr(), 28, 153, ALIGN_TOP_LEFT, spec.x, spec.y);
+    let progress = match spec.progress {
+        Some((x, y, w, h)) => (b.progress_create)(parent, x, y, w, h),
+        None => core::ptr::null_mut(),
+    };
+    if !progress.is_null() { (b.progress_set)(progress, 0); }
+    CardReadout { value, progress }
+}
+
+/// floor(used * 100 / total), without overflow or a target-specific u64 divide
+/// runtime. UI owners call this at most once per refresh, outside draw loops.
+pub fn usage_percent(used: u32, total: u32) -> Option<u32> {
+    if total == 0 || used > total { return None; }
+    let mut remainder = 0;
+    let mut percent = 0;
+    for _ in 0..100 {
+        if remainder >= total - used {
+            remainder -= total - used;
+            percent += 1;
+        } else {
+            remainder += used;
+        }
+    }
+    Some(percent)
+}
+
+pub unsafe fn update_readout(b: &OverlayBackend, readout: CardReadout, text: &[u8], percent: Option<u32>) {
+    if !readout.value.is_null() { (b.text_set)(readout.value, text.as_ptr()); }
+    if !readout.progress.is_null() { (b.progress_set)(readout.progress, percent.unwrap_or(0).min(100)); }
+}
+
+#[cfg(test)] extern crate std;
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+    use std::{sync::{Mutex, atomic::{AtomicU32, Ordering}}, vec::Vec};
+    static CLICKS: AtomicU32 = AtomicU32::new(0);
+    static PROGRESS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+    unsafe extern "C" fn text(_: *mut c_void, s: *const u8, size: i32, opacity: u8,
+        _: u32, _: i32, _: i32) -> *mut c_void {
+        assert!(!s.is_null());
+        assert!([24,28].contains(&size));
+        assert_eq!(opacity, 153);
+        core::ptr::dangling_mut()
+    }
+    unsafe extern "C" fn text_set(_: *mut c_void, s: *const u8) { assert!(!s.is_null()); }
+    unsafe extern "C" fn back(_: *mut c_void) { CLICKS.fetch_add(1, Ordering::SeqCst); }
+    unsafe extern "C" fn hit(_: *mut c_void, x: i32, y: i32, w: i32, h: i32,
+        callback: unsafe extern "C" fn(*mut c_void)) -> *mut c_void {
+        assert_eq!((x,y,w,h), (6,6,72,72));
+        callback(core::ptr::dangling_mut());
+        core::ptr::dangling_mut()
+    }
+    unsafe extern "C" fn progress(_: *mut c_void, _: i32, _: i32, w: i32, h: i32) -> *mut c_void {
+        assert_eq!((w,h), (284,13));
+        core::ptr::dangling_mut()
+    }
+    unsafe extern "C" fn progress_set(_: *mut c_void, n: u32) { PROGRESS.lock().unwrap().push(n); }
+
+    #[test]
+    fn header_binds_real_clicks_and_card_updates_have_a_progress_value() {
+        let b = OverlayBackend { text_create: text, text_set, hit_create: hit,
+            progress_create: progress, progress_set };
+        unsafe {
+            let header = page_header(&b, core::ptr::dangling_mut(), back);
+            assert!(!header.clock.is_null());
+            assert!(!header.back.is_null());
+            assert_eq!(CLICKS.load(Ordering::SeqCst), 1);
+            let card = card_readout(&b, core::ptr::dangling_mut(), ReadoutSpec { x:27, y:197,
+                progress:Some((27,239,284,13)) });
+            update_readout(&b, card, b"48M/128M\0", usage_percent(48,128));
+            update_readout(&b, card, b"--\0", None);
+        }
+        assert_eq!(*PROGRESS.lock().unwrap(), [0,37,0]);
+    }
+    #[test]
+    fn percentages_cover_limits_without_overflow() {
+        assert_eq!(usage_percent(0,0), None);
+        assert_eq!(usage_percent(2,1), None);
+        for (used,total) in [(0,1),(1,1),(1,3),(48,128),(u32::MAX-1,u32::MAX)] {
+            assert_eq!(usage_percent(used,total), Some((used as u64*100/total as u64) as u32));
+        }
+    }
+}
+
+// ===========================================================================
 // Row: one tappable settings line
 // ===========================================================================
 
