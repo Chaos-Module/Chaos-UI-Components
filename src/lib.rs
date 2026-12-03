@@ -1,0 +1,399 @@
+//! Chaos shared UI components (Apache-2.0).
+//!
+//! Native modules build their pages from these instead of assembling LVGL by
+//! hand. Every drawing call goes through [`Backend`], a table of function
+//! pointers the host fills in — so this crate contains **no firmware address**
+//! and the same source runs against any target.
+//!
+//! Geometry and colour come from the measured design frames in
+//! `design/Chaos`, not from eyeballing: card radius 36, surface #262626,
+//! titles 28 px, page titles 30 px, primary buttons 32 px.
+
+#![no_std]
+
+use core::ffi::c_void;
+
+// ===========================================================================
+// Theme
+// ===========================================================================
+
+pub struct Theme {
+    pub bg: u32,
+    pub surface: u32,
+    pub surface_alt: u32,
+    pub text: u32,
+    pub text_dim: u32,
+    pub text_faint: u32,
+    pub accent: u32,
+    pub danger: u32,
+
+    pub font_clock: i32,
+    pub font_title: i32,
+    pub font_card: i32,
+    pub font_button: i32,
+    pub font_body: i32,
+
+    pub screen_w: i32,
+    pub screen_h: i32,
+    pub card_x: i32,
+    pub card_w: i32,
+    pub card_radius: i32,
+    pub btn_x: i32,
+    pub btn_w: i32,
+    pub btn_h: i32,
+    pub sw_w: i32,
+    pub sw_h: i32,
+    pub sw_knob: i32,
+    pub header_h: i32,
+}
+
+pub const THEME: Theme = Theme {
+    bg: 0x000000,
+    surface: 0x262626,
+    surface_alt: 0x3A3A3C,
+    text: 0xFFFFFF,
+    text_dim: 0xA8A8A8,
+    text_faint: 0x999999,
+    accent: 0x2478F5,
+    danger: 0xF52427,
+
+    font_clock: 24,
+    font_title: 30,
+    font_card: 28,
+    font_button: 32,
+    font_body: 20,
+
+    screen_w: 336,
+    screen_h: 480,
+    card_x: 6,
+    card_w: 324,
+    card_radius: 36,
+    btn_x: 12,
+    btn_w: 312,
+    btn_h: 70,
+    sw_w: 78,
+    sw_h: 50,
+    sw_knob: 42,
+    header_h: 80,
+};
+
+// Alignments as LVGL numbers, kept here so callers do not re-derive them.
+pub const ALIGN_TOP_LEFT: u32 = 1;
+pub const ALIGN_TOP_MID: u32 = 2;
+pub const ALIGN_LEFT_MID: u32 = 8;
+pub const ALIGN_CENTER: u32 = 9;
+pub const ALIGN_RIGHT_MID: u32 = 10;
+
+pub const FLAG_CLICKABLE: u32 = 0x0002;
+pub const FLAG_SCROLLABLE: u32 = 0x0010;
+pub const FLAG_EVENT_BUBBLE: u32 = 0x0400;
+
+// ===========================================================================
+// Backend: everything the components are allowed to touch
+// ===========================================================================
+
+/// Host-provided drawing primitives. The Core fills this from its symbol
+/// bindings; the components never reach for an address themselves.
+#[derive(Clone, Copy)]
+pub struct Backend {
+    pub label_create: unsafe extern "C" fn(parent: *mut c_void) -> *mut c_void,
+    pub label_set_text: unsafe extern "C" fn(label: *mut c_void, text: *const u8),
+    pub object_create: unsafe extern "C" fn(parent: *mut c_void) -> *mut c_void,
+    pub object_set_size: unsafe extern "C" fn(obj: *mut c_void, w: i32, h: i32),
+    pub object_align: unsafe extern "C" fn(obj: *mut c_void, align: u32, x: i32, y: i32),
+    pub object_add_flag: unsafe extern "C" fn(obj: *mut c_void, flag: u32),
+    pub object_clear_flag: unsafe extern "C" fn(obj: *mut c_void, flag: u32),
+    /// Flat style: zero outline / border / padding / shadow.
+    pub object_flatten: unsafe extern "C" fn(obj: *mut c_void),
+    pub object_set_bg: unsafe extern "C" fn(obj: *mut c_void, color: u32),
+    pub object_set_radius: unsafe extern "C" fn(obj: *mut c_void, radius: i32),
+    pub label_set_color: unsafe extern "C" fn(label: *mut c_void, color: u32),
+    pub label_set_font_size: unsafe extern "C" fn(label: *mut c_void, size: i32),
+    pub object_on_click: unsafe extern "C" fn(
+        obj: *mut c_void,
+        cb: unsafe extern "C" fn(*mut c_void),
+    ),
+}
+
+// ===========================================================================
+// Text
+// ===========================================================================
+
+pub struct LabelSpec {
+    pub text: &'static [u8],
+    pub size: i32,
+    pub color: u32,
+    pub x: i32,
+    pub y: i32,
+    /// When true the label is centred horizontally and `x` is ignored.
+    pub centered: bool,
+}
+
+impl Default for LabelSpec {
+    fn default() -> Self {
+        Self {
+            text: b"\0",
+            size: THEME.font_body,
+            color: THEME.text,
+            x: 0,
+            y: 0,
+            centered: false,
+        }
+    }
+}
+
+pub unsafe fn label(b: &Backend, parent: *mut c_void, spec: LabelSpec) -> *mut c_void {
+    let l = (b.label_create)(parent);
+    if l.is_null() {
+        return l;
+    }
+    (b.object_flatten)(l);
+    (b.label_set_text)(l, spec.text.as_ptr());
+    (b.label_set_color)(l, spec.color);
+    (b.label_set_font_size)(l, spec.size);
+    if spec.centered {
+        (b.object_align)(l, ALIGN_TOP_MID, 0, spec.y);
+    } else {
+        (b.object_align)(l, ALIGN_TOP_LEFT, spec.x, spec.y);
+    }
+    l
+}
+
+pub unsafe fn label_set_text(b: &Backend, l: *mut c_void, text: &[u8]) {
+    if !l.is_null() {
+        (b.label_set_text)(l, text.as_ptr());
+    }
+}
+
+pub unsafe fn label_set_color(b: &Backend, l: *mut c_void, color: u32) {
+    if !l.is_null() {
+        (b.label_set_color)(l, color);
+    }
+}
+
+// ===========================================================================
+// Card
+// ===========================================================================
+
+pub struct CardSpec {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl CardSpec {
+    pub const fn at(x: i32, y: i32, h: i32) -> Self {
+        Self { x, y, w: THEME.card_w, h }
+    }
+}
+
+/// A flat rounded card. The design has exactly one surface colour, so there is
+/// no elevation or border to model.
+pub unsafe fn card(b: &Backend, parent: *mut c_void, spec: CardSpec) -> *mut c_void {
+    let c = (b.object_create)(parent);
+    if c.is_null() {
+        return c;
+    }
+    (b.object_flatten)(c);
+    (b.object_set_size)(c, spec.w, spec.h);
+    (b.object_set_radius)(c, THEME.card_radius);
+    (b.object_set_bg)(c, THEME.surface);
+    (b.object_clear_flag)(c, FLAG_SCROLLABLE);
+    (b.object_align)(c, ALIGN_TOP_LEFT, spec.x, spec.y);
+    c
+}
+
+/// Card title, default position (22, 14) inside the card.
+pub unsafe fn card_title(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *mut c_void {
+    label(b, c, LabelSpec {
+        text,
+        size: THEME.font_card,
+        color: THEME.text,
+        x: 22,
+        y: 14,
+        centered: false,
+    })
+}
+
+/// Card secondary line, default position (22, 52) inside the card.
+pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *mut c_void {
+    label(b, c, LabelSpec {
+        text,
+        size: THEME.font_card,
+        color: THEME.text_dim,
+        x: 22,
+        y: 52,
+        centered: false,
+    })
+}
+
+// ===========================================================================
+// Button
+// ===========================================================================
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum ButtonKind {
+    Primary,
+    Secondary,
+    Danger,
+}
+
+fn button_color(kind: ButtonKind) -> u32 {
+    match kind {
+        ButtonKind::Primary => THEME.accent,
+        ButtonKind::Secondary => THEME.surface,
+        ButtonKind::Danger => THEME.danger,
+    }
+}
+
+pub struct ButtonSpec {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub kind: ButtonKind,
+    pub text: &'static [u8],
+}
+
+impl ButtonSpec {
+    pub const fn new(y: i32, kind: ButtonKind, text: &'static [u8]) -> Self {
+        Self { x: THEME.btn_x, y, w: THEME.btn_w, h: THEME.btn_h, kind, text }
+    }
+}
+
+pub struct Button {
+    pub obj: *mut c_void,
+    pub label: *mut c_void,
+}
+
+pub unsafe fn button(
+    b: &Backend,
+    parent: *mut c_void,
+    spec: ButtonSpec,
+    on_click: unsafe extern "C" fn(*mut c_void),
+) -> Button {
+    let obj = (b.object_create)(parent);
+    if obj.is_null() {
+        return Button { obj, label: obj };
+    }
+    (b.object_flatten)(obj);
+    (b.object_set_size)(obj, spec.w, spec.h);
+    (b.object_set_radius)(obj, spec.h / 2);
+    (b.object_set_bg)(obj, button_color(spec.kind));
+    (b.object_clear_flag)(obj, FLAG_SCROLLABLE);
+    (b.object_add_flag)(obj, FLAG_CLICKABLE);
+    (b.object_add_flag)(obj, FLAG_EVENT_BUBBLE);
+    (b.object_align)(obj, ALIGN_TOP_LEFT, spec.x, spec.y);
+    (b.object_on_click)(obj, on_click);
+
+    let l = (b.label_create)(obj);
+    if !l.is_null() {
+        (b.object_flatten)(l);
+        (b.label_set_text)(l, spec.text.as_ptr());
+        (b.label_set_color)(l, THEME.text);
+        (b.label_set_font_size)(l, THEME.font_button);
+        (b.object_align)(l, ALIGN_CENTER, 0, 0);
+    }
+    Button { obj, label: l }
+}
+
+// ===========================================================================
+// Switch
+// ===========================================================================
+
+pub struct Switch {
+    pub track: *mut c_void,
+    pub knob: *mut c_void,
+    pub on: bool,
+}
+
+pub unsafe fn switch(b: &Backend, parent: *mut c_void, x: i32, y: i32, on: bool) -> Switch {
+    let track = (b.object_create)(parent);
+    if track.is_null() {
+        return Switch { track, knob: track, on };
+    }
+    (b.object_flatten)(track);
+    (b.object_set_size)(track, THEME.sw_w, THEME.sw_h);
+    (b.object_set_radius)(track, THEME.sw_h / 2);
+    (b.object_set_bg)(track, if on { THEME.accent } else { THEME.surface_alt });
+    (b.object_clear_flag)(track, FLAG_SCROLLABLE);
+    // The track itself is not clickable: taps belong to the whole row.
+    (b.object_clear_flag)(track, FLAG_CLICKABLE);
+    (b.object_align)(track, ALIGN_TOP_LEFT, x, y);
+
+    let knob = (b.object_create)(track);
+    if knob.is_null() {
+        return Switch { track, knob, on };
+    }
+    (b.object_flatten)(knob);
+    (b.object_set_size)(knob, THEME.sw_knob, THEME.sw_knob);
+    (b.object_set_radius)(knob, THEME.sw_knob / 2);
+    (b.object_set_bg)(knob, THEME.text);
+    (b.object_clear_flag)(knob, FLAG_SCROLLABLE);
+    (b.object_clear_flag)(knob, FLAG_CLICKABLE);
+    (b.object_align)(knob, if on { ALIGN_RIGHT_MID } else { ALIGN_LEFT_MID },
+                     if on { -4 } else { 4 }, 0);
+
+    Switch { track, knob, on }
+}
+
+pub unsafe fn switch_apply(b: &Backend, s: &mut Switch, on: bool) {
+    s.on = on;
+    if !s.track.is_null() {
+        (b.object_set_bg)(s.track, if on { THEME.accent } else { THEME.surface_alt });
+    }
+    if !s.knob.is_null() {
+        (b.object_align)(s.knob,
+                         if on { ALIGN_RIGHT_MID } else { ALIGN_LEFT_MID },
+                         if on { -4 } else { 4 }, 0);
+    }
+}
+
+// ===========================================================================
+// Row: one tappable settings line
+// ===========================================================================
+
+pub struct RowSpec {
+    pub y: i32,
+    pub h: i32,
+    pub label: &'static [u8],
+    /// `Some(on)` renders a switch on the right and makes the whole row toggle.
+    pub switch: Option<bool>,
+}
+
+pub struct Row {
+    pub bg: *mut c_void,
+    pub label: *mut c_void,
+    pub switch: Option<Switch>,
+}
+
+pub unsafe fn row(
+    b: &Backend,
+    parent: *mut c_void,
+    spec: RowSpec,
+    on_click: unsafe extern "C" fn(*mut c_void),
+) -> Row {
+    let bg = card(b, parent, CardSpec { x: THEME.card_x, y: spec.y, w: THEME.card_w, h: spec.h });
+    if bg.is_null() {
+        return Row { bg, label: bg, switch: None };
+    }
+    let l = label(b, bg, LabelSpec {
+        text: spec.label,
+        size: THEME.font_card,
+        color: THEME.text,
+        x: 22,
+        y: 22,
+        centered: false,
+    });
+    let sw = spec.switch.map(|on| {
+        switch(b, bg, THEME.card_w - THEME.sw_w - 14,
+               (spec.h - THEME.sw_h) / 2, on)
+    });
+    // Whole card is the hit target — a 78x50 capsule is a bad target on a
+    // 336-wide screen, and this was called out on device.
+    (b.object_add_flag)(bg, FLAG_CLICKABLE);
+    (b.object_add_flag)(bg, FLAG_EVENT_BUBBLE);
+    (b.object_on_click)(bg, on_click);
+    Row { bg, label: l, switch: sw }
+}
