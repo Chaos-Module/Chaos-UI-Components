@@ -275,6 +275,42 @@ pub fn wrap_text(value:&[u8],columns:usize)->Option<WrappedText> {
     Some(result)
 }
 
+/// Word-aware wrapping for model names. Preserve every non-whitespace character;
+/// split a word only if it cannot fit on an otherwise empty line.
+pub fn wrap_words(value:&[u8],columns:usize)->Option<WrappedText> {
+    if columns<2 {return None;}
+    let end=value.iter().position(|b|*b==0)?;
+    let text=core::str::from_utf8(&value[..end]).ok()?;
+    let mut result=WrappedText {bytes:[0;288],lines:1};
+    let (mut offset,mut used)=(0,0);
+    for word in text.split_whitespace() {
+        let width=word.chars().map(|c|if c.is_ascii(){1}else{2}).sum::<usize>();
+        if used>0 {
+            let newline=used+1+width>columns;
+            if offset+1>=result.bytes.len(){return None;}
+            result.bytes[offset]=if newline {b'\n'} else {b' '};offset+=1;
+            if newline {result.lines+=1;used=0;}else{used+=1;}
+        }
+        for c in word.chars() {
+            let width=if c.is_ascii(){1}else{2};
+            if used+width>columns {
+                if offset+1>=result.bytes.len(){return None;}
+                result.bytes[offset]=b'\n';offset+=1;result.lines+=1;used=0;
+            }
+            let mut bytes=[0;4];let encoded=c.encode_utf8(&mut bytes).as_bytes();
+            if offset+encoded.len()>=result.bytes.len(){return None;}
+            result.bytes[offset..offset+encoded.len()].copy_from_slice(encoded);
+            offset+=encoded.len();used+=width;
+        }
+    }
+    Some(result)
+}
+
+pub fn info_card_height(lines:u16)->i32 {
+    let lines=lines.max(1);
+    61+37*i32::from(lines)+if lines==1 {14}else{20}
+}
+
 pub unsafe fn info_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>) -> InfoCard {
     info_card_lines(b,parent,spec,1)
 }
@@ -282,7 +318,7 @@ pub unsafe fn info_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>
 /// Expand values such as a real device model without clipping into other rows.
 pub unsafe fn info_card_lines(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>, lines:u16) -> InfoCard {
     let lines=lines.max(1);
-    let surface = card(b, parent, CardSpec::at(6, spec.y, 75 + 37 * i32::from(lines)));
+    let surface = card(b, parent, CardSpec::at(6, spec.y, info_card_height(lines)));
     if surface.is_null() { return InfoCard { surface, title: surface, value: surface }; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     let title = label(b, surface, LabelSpec {
@@ -328,6 +364,23 @@ pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut 
 #[cfg(test)]
 mod wrapping_tests {
     use super::*;
+    #[test]
+    fn device_names_have_two_word_preserving_lines_and_safe_bottom_padding() {
+        for (input,expected) in [
+            ("Xiaomi Smart Band 10 Pro\0","Xiaomi Smart Band\n10 Pro\0"),
+            ("Xiaomi Smart Band 10 Pro Ceramic\0","Xiaomi Smart Band\n10 Pro Ceramic\0"),
+        ] {
+            let wrapped=wrap_words(input.as_bytes(),17).unwrap();
+            assert_eq!(wrapped.lines,2);
+            assert_eq!(&wrapped.as_bytes()[..expected.len()],expected.as_bytes());
+        }
+        assert_eq!(info_card_height(1),112);
+        assert_eq!(info_card_height(2)-(61+74),20);
+        let wrapped=wrap_words("小米手环10Pro 陶瓷版\0".as_bytes(),17).unwrap();
+        let end=wrapped.as_bytes().iter().position(|b|*b==0).unwrap();
+        assert!(core::str::from_utf8(&wrapped.as_bytes()[..end]).is_ok());
+        assert!(wrap_words(b"bad",17).is_none());
+    }
     #[test]
     fn runtime_text_wraps_without_truncating_or_splitting_utf8() {
         let text=wrap_text("小米手环10Pro Ceramic\0".as_bytes(),10).unwrap();
