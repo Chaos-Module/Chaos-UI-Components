@@ -232,6 +232,24 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
 // Button
 // ===========================================================================
 
+/// Shared list section title, measured from the homepage's tools heading.
+pub unsafe fn section_heading(b: &Backend, parent: *mut c_void, y: i32,
+    title: &[u8]) -> *mut c_void {
+    label(b, parent, LabelSpec {text:title, size:THEME.font_title,
+        color:THEME.text, x:20, y, centered:false})
+}
+
+/// Transparent, non-interactive layout space extending a list's scroll range.
+pub unsafe fn list_spacer(b: &Backend, parent: *mut c_void, y: i32, height: i32) -> *mut c_void {
+    if height <= 0 { return core::ptr::null_mut(); }
+    let space = label(b, parent, LabelSpec {text:b"\0", x:0, y, ..LabelSpec::default()});
+    if !space.is_null() {
+        (b.object_clear_flag)(space, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
+        (b.object_set_size)(space,1,height);
+    }
+    space
+}
+
 /// One-line navigation surface from the homepage tools list (Figma 2:168).
 /// An absent action leaves an explicitly unavailable entry non-clickable.
 pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8],
