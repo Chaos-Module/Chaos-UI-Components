@@ -232,6 +232,26 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
 // Button
 // ===========================================================================
 
+/// One-line navigation surface from the homepage tools list (Figma 2:168).
+/// An absent action leaves an explicitly unavailable entry non-clickable.
+pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, 106));
+    if surface.is_null() { return surface; }
+    (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+    if let Some(callback) = on_click {
+        (b.object_add_flag)(surface, FLAG_CLICKABLE);
+        (b.object_on_click)(surface, callback);
+    }
+    let text = label(b, surface, LabelSpec {text:title, size:THEME.font_card,
+        color:THEME.text, x:20, y:0, centered:false});
+    if !text.is_null() {
+        (b.object_clear_flag)(text, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
+        (b.object_align)(text, ALIGN_LEFT_MID, 20, 0);
+    }
+    surface
+}
+
 /// Two lines measured from Figma, not a settings-specific business widget.
 pub struct InfoCardSpec<'a> {
     pub y: i32,
