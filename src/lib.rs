@@ -297,6 +297,15 @@ pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8]
     surface
 }
 
+/// Plugin/settings toggle surface measured from Figma 130:957 / 130:959.
+/// Resource ownership and enabled state belong to the caller. No timers.
+pub unsafe fn toggle_card(b:&Backend,parent:*mut c_void,y:i32,title:&[u8],on:bool,
+    on_click:Option<unsafe extern "C" fn(*mut c_void)>)->Row {
+    let bg=action_card(b,parent,y,title,on_click);
+    let sw=if bg.is_null() {None}else{Some(switch_geometry(b,bg,228,30,on,76,46,36,5))};
+    Row {bg,label:core::ptr::null_mut(),switch:sw}
+}
+
 /// Two lines measured from Figma, not a settings-specific business widget.
 pub struct InfoCardSpec<'a> {
     pub y: i32,
@@ -535,16 +544,22 @@ pub struct Switch {
     pub track: *mut c_void,
     pub knob: *mut c_void,
     pub on: bool,
+    inset:i32,
 }
 
 pub unsafe fn switch(b: &Backend, parent: *mut c_void, x: i32, y: i32, on: bool) -> Switch {
+    switch_geometry(b,parent,x,y,on,THEME.sw_w,THEME.sw_h,THEME.sw_knob,4)
+}
+
+unsafe fn switch_geometry(b:&Backend,parent:*mut c_void,x:i32,y:i32,on:bool,
+    width:i32,height:i32,knob_size:i32,inset:i32)->Switch {
     let track = (b.object_create)(parent);
     if track.is_null() {
-        return Switch { track, knob: track, on };
+        return Switch { track, knob: track, on,inset };
     }
     (b.object_flatten)(track);
-    (b.object_set_size)(track, THEME.sw_w, THEME.sw_h);
-    (b.object_set_radius)(track, THEME.sw_h / 2);
+    (b.object_set_size)(track, width, height);
+    (b.object_set_radius)(track, height / 2);
     (b.object_set_bg)(track, if on { THEME.accent } else { THEME.surface_alt });
     (b.object_clear_flag)(track, FLAG_SCROLLABLE);
     // The track itself is not clickable: taps belong to the whole row.
@@ -553,18 +568,18 @@ pub unsafe fn switch(b: &Backend, parent: *mut c_void, x: i32, y: i32, on: bool)
 
     let knob = (b.object_create)(track);
     if knob.is_null() {
-        return Switch { track, knob, on };
+        return Switch { track, knob, on,inset };
     }
     (b.object_flatten)(knob);
-    (b.object_set_size)(knob, THEME.sw_knob, THEME.sw_knob);
-    (b.object_set_radius)(knob, THEME.sw_knob / 2);
+    (b.object_set_size)(knob, knob_size, knob_size);
+    (b.object_set_radius)(knob, knob_size / 2);
     (b.object_set_bg)(knob, THEME.text);
     (b.object_clear_flag)(knob, FLAG_SCROLLABLE);
     (b.object_clear_flag)(knob, FLAG_CLICKABLE);
     (b.object_align)(knob, if on { ALIGN_RIGHT_MID } else { ALIGN_LEFT_MID },
-                     if on { -4 } else { 4 }, 0);
+                     if on { -inset } else { inset }, 0);
 
-    Switch { track, knob, on }
+    Switch { track, knob, on,inset }
 }
 
 pub unsafe fn switch_apply(b: &Backend, s: &mut Switch, on: bool) {
@@ -575,7 +590,7 @@ pub unsafe fn switch_apply(b: &Backend, s: &mut Switch, on: bool) {
     if !s.knob.is_null() {
         (b.object_align)(s.knob,
                          if on { ALIGN_RIGHT_MID } else { ALIGN_LEFT_MID },
-                         if on { -4 } else { 4 }, 0);
+                         if on { -s.inset } else { s.inset }, 0);
     }
 }
 
