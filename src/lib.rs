@@ -297,13 +297,18 @@ pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8]
     surface
 }
 
+pub struct ToggleCard {
+    pub surface:*mut c_void,
+    pub switch:Option<Switch>,
+}
+
 /// Plugin/settings toggle surface measured from Figma 130:957 / 130:959.
 /// Resource ownership and enabled state belong to the caller. No timers.
 pub unsafe fn toggle_card(b:&Backend,parent:*mut c_void,y:i32,title:&[u8],on:bool,
-    on_click:Option<unsafe extern "C" fn(*mut c_void)>)->Row {
+    on_click:Option<unsafe extern "C" fn(*mut c_void)>)->ToggleCard {
     let bg=action_card(b,parent,y,title,on_click);
     let sw=if bg.is_null() {None}else{Some(switch_geometry(b,bg,228,30,on,76,46,36,5))};
-    Row {bg,label:core::ptr::null_mut(),switch:sw}
+    ToggleCard {surface:bg,switch:sw}
 }
 
 /// Two lines measured from Figma, not a settings-specific business widget.
