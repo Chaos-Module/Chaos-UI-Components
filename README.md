@@ -45,7 +45,7 @@ Core的 `components::backend()` 已提供实际普通容器、扁平样式、颜
 ## 使用
 
 独立插件通过 Core 的 ABI 2 页面扩展取得 `PluginUi`（UI ABI 1，ARM32
-84 字节），包含 `#[repr(C)] Backend` / `OverlayBackend` 和返回动作。
+88 字节），包含 `#[repr(C)] Backend` / `OverlayBackend` 和返回动作。
 插件先调用 `PluginUi::from_raw` 核对版本和长度，再直接调用本库全部组件。
 不向插件暴露目标固件地址，也不在跨模块接口传递 Rust 默认布局对象。
 宿主只保留页面渲染/关闭回调；对象属于当前页面，关闭回调须清空句柄。
