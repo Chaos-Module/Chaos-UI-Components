@@ -7,7 +7,7 @@
 //!
 //! Geometry and colour come from the measured design frames in
 //! `design/Chaos`, not from eyeballing: card radius 36, surface #262626,
-//! titles 28 px, page titles 30 px, primary buttons 32 px.
+//! titles 32 px, values 28 px, clocks 24 px, primary buttons 32 px.
 
 #![no_std]
 
@@ -58,10 +58,10 @@ pub const THEME: Theme = Theme {
     danger: 0xF52427,
 
     font_clock: 24,
-    font_title: 30,
-    font_card: 28,
+    font_title: 32,
+    font_card: 32,
     font_button: 32,
-    font_body: 20,
+    font_body: 28,
 
     screen_w: 336,
     screen_h: 480,
@@ -119,8 +119,8 @@ pub struct Backend {
 // Text
 // ===========================================================================
 
-pub struct LabelSpec {
-    pub text: &'static [u8],
+pub struct LabelSpec<'a> {
+    pub text: &'a [u8],
     pub size: i32,
     pub color: u32,
     pub x: i32,
@@ -129,7 +129,7 @@ pub struct LabelSpec {
     pub centered: bool,
 }
 
-impl Default for LabelSpec {
+impl Default for LabelSpec<'_> {
     fn default() -> Self {
         Self {
             text: b"\0",
@@ -149,8 +149,8 @@ pub unsafe fn label(b: &Backend, parent: *mut c_void, spec: LabelSpec) -> *mut c
     }
     (b.object_flatten)(l);
     (b.label_set_text)(l, spec.text.as_ptr());
-    (b.label_set_color)(l, spec.color);
     (b.label_set_font_size)(l, spec.size);
+    (b.label_set_color)(l, spec.color);
     if spec.centered {
         (b.object_align)(l, ALIGN_TOP_MID, 0, spec.y);
     } else {
@@ -204,26 +204,26 @@ pub unsafe fn card(b: &Backend, parent: *mut c_void, spec: CardSpec) -> *mut c_v
     c
 }
 
-/// Card title, default position (22, 14) inside the card.
+/// Card title, default position (20, 14) inside the card.
 pub unsafe fn card_title(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *mut c_void {
     label(b, c, LabelSpec {
         text,
         size: THEME.font_card,
         color: THEME.text,
-        x: 22,
+        x: 20,
         y: 14,
         centered: false,
     })
 }
 
-/// Card secondary line, default position (22, 52) inside the card.
+/// Card secondary line, default position (20, 61) inside the card.
 pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *mut c_void {
     label(b, c, LabelSpec {
         text,
-        size: THEME.font_card,
+        size: 28,
         color: THEME.text_dim,
-        x: 22,
-        y: 52,
+        x: 20,
+        y: 61,
         centered: false,
     })
 }
@@ -231,6 +231,117 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
 // ===========================================================================
 // Button
 // ===========================================================================
+
+/// Two lines measured from Figma, not a settings-specific business widget.
+pub struct InfoCardSpec<'a> {
+    pub y: i32,
+    pub title: &'a [u8],
+    pub value: &'a [u8],
+}
+
+pub struct InfoCard {
+    pub surface: *mut c_void,
+    pub title: *mut c_void,
+    pub value: *mut c_void,
+}
+
+pub struct WrappedText {
+    bytes:[u8;288],
+    pub lines:u16,
+}
+impl WrappedText {
+    pub fn as_bytes(&self)->&[u8] { &self.bytes }
+}
+
+/// Insert real UTF-8 line breaks. Ten 28px glyphs fit the card's 284px body;
+/// this does not depend on a firmware label's implicit long-mode setting.
+pub fn wrap_text(value:&[u8],columns:usize)->Option<WrappedText> {
+    if columns==0 {return None;}
+    let end=value.iter().position(|byte|*byte==0)?;
+    let text=core::str::from_utf8(&value[..end]).ok()?;
+    let mut result=WrappedText {bytes:[0;288],lines:1};
+    let (mut offset,mut count)=(0,0);
+    for character in text.chars() {
+        if count==columns && character!='\n' {
+            if offset+1>=result.bytes.len() {return None;}
+            result.bytes[offset]=b'\n';offset+=1;result.lines+=1;count=0;
+        }
+        let mut encoded=[0;4];
+        let bytes=character.encode_utf8(&mut encoded).as_bytes();
+        if offset+bytes.len()>=result.bytes.len() {return None;}
+        result.bytes[offset..offset+bytes.len()].copy_from_slice(bytes);offset+=bytes.len();
+        if character=='\n' {result.lines+=1;count=0;} else {count+=1;}
+    }
+    Some(result)
+}
+
+pub unsafe fn info_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>) -> InfoCard {
+    info_card_lines(b,parent,spec,1)
+}
+
+/// Expand values such as a real device model without clipping into other rows.
+pub unsafe fn info_card_lines(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>, lines:u16) -> InfoCard {
+    let lines=lines.max(1);
+    let surface = card(b, parent, CardSpec::at(6, spec.y, 75 + 37 * i32::from(lines)));
+    if surface.is_null() { return InfoCard { surface, title: surface, value: surface }; }
+    (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+    let title = label(b, surface, LabelSpec {
+        text: spec.title, size: 32, color: THEME.text, x:20, y:14, centered:false,
+    });
+    let value = label(b, surface, LabelSpec {
+        text: spec.value, size: 28, color: THEME.text_dim, x:20, y:61, centered:false,
+    });
+    if !value.is_null() { (b.object_set_size)(value,284,37 * i32::from(lines)); }
+    InfoCard { surface, title, value }
+}
+
+pub unsafe fn navigation_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>,
+    on_click: unsafe extern "C" fn(*mut c_void)) -> InfoCard {
+    let item = info_card(b, parent, spec);
+    if !item.surface.is_null() {
+        (b.object_add_flag)(item.surface, FLAG_CLICKABLE);
+        (b.object_on_click)(item.surface, on_click);
+    }
+    item
+}
+
+/// Fixed five-line contributor block; names are content owned by the caller.
+pub unsafe fn contributors_card(b: &Backend, parent: *mut c_void, y: i32,
+    title: &[u8], names: [&[u8]; 5]) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(6,y,256));
+    if surface.is_null() { return surface; }
+    (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+    label(b,surface,LabelSpec { text:title,size:32,color:THEME.text,x:20,y:14,centered:false });
+    for (index, name) in names.iter().enumerate() {
+        label(b,surface,LabelSpec { text:name,size:24,color:THEME.text,x:20,
+            y:61 + index as i32 * 37,centered:false });
+    }
+    surface
+}
+
+pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut c_void,
+    title: &[u8], on_back: unsafe extern "C" fn(*mut c_void)) -> PageHeader {
+    label(b,parent,LabelSpec { text:title,size:32,color:THEME.text,x:0,y:35,centered:true });
+    page_header(overlay,parent,on_back)
+}
+
+#[cfg(test)]
+mod wrapping_tests {
+    use super::*;
+    #[test]
+    fn runtime_text_wraps_without_truncating_or_splitting_utf8() {
+        let text=wrap_text("小米手环10Pro Ceramic\0".as_bytes(),10).unwrap();
+        assert_eq!(text.lines,2);
+        assert_eq!(&text.as_bytes()[.."小米手环10Pro \nCeramic\0".len()],"小米手环10Pro \nCeramic\0".as_bytes());
+        let input=[b'W';256];let mut input=input;input[255]=0;
+        let wrapped=wrap_text(&input,10).unwrap();
+        assert_eq!(wrapped.lines,26);
+        assert_eq!(wrapped.as_bytes().iter().filter(|b|**b==b'W').count(),255);
+        assert!(wrap_text(b"bad",10).is_none());
+        assert!(wrap_text(b"ok\0",0).is_none());
+        assert!(wrap_text(b"\xff\0",10).is_none());
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ButtonKind {
