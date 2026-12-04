@@ -233,6 +233,19 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
 // Button
 // ===========================================================================
 
+/// Full-page surface, including the fixed header. Its parent remains firmware
+/// owned; a plugin host can delete this child without destroying that parent.
+pub unsafe fn page_surface(b: &Backend, parent: *mut c_void) -> *mut c_void {
+    let object=(b.object_create)(parent);
+    if object.is_null() {return object;}
+    (b.object_flatten)(object);
+    (b.object_set_size)(object,THEME.screen_w,THEME.screen_h);
+    (b.object_set_bg)(object,THEME.bg);
+    (b.object_clear_flag)(object,FLAG_SCROLLABLE | FLAG_CLICKABLE);
+    (b.object_align)(object,ALIGN_TOP_LEFT,0,0);
+    object
+}
+
 /// Native content area below a fixed page header; the host configures scroll
 /// direction and scrollbar behavior through its target adapter.
 pub unsafe fn page_content(b: &Backend, parent: *mut c_void) -> *mut c_void {
