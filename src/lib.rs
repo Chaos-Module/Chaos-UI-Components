@@ -232,6 +232,19 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
 // Button
 // ===========================================================================
 
+/// Native content area below a fixed page header; the host configures scroll
+/// direction and scrollbar behavior through its target adapter.
+pub unsafe fn page_content(b: &Backend, parent: *mut c_void) -> *mut c_void {
+    let content = (b.object_create)(parent);
+    if content.is_null() { return content; }
+    (b.object_flatten)(content);
+    (b.object_set_size)(content,THEME.screen_w,THEME.screen_h-THEME.header_h);
+    (b.object_set_bg)(content,THEME.bg);
+    (b.object_align)(content,ALIGN_TOP_LEFT,0,THEME.header_h);
+    (b.object_add_flag)(content,FLAG_SCROLLABLE);
+    content
+}
+
 /// Shared list section title, measured from the homepage's tools heading.
 pub unsafe fn section_heading(b: &Backend, parent: *mut c_void, y: i32,
     title: &[u8]) -> *mut c_void {
