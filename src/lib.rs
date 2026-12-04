@@ -95,6 +95,7 @@ pub const FLAG_EVENT_BUBBLE: u32 = 0x4000;
 /// Host-provided drawing primitives. The Core fills this from its symbol
 /// bindings; the components never reach for an address themselves.
 #[derive(Clone, Copy)]
+#[repr(C)]
 pub struct Backend {
     pub label_create: unsafe extern "C" fn(parent: *mut c_void) -> *mut c_void,
     pub label_set_text: unsafe extern "C" fn(label: *mut c_void, text: *const u8),
@@ -572,6 +573,8 @@ pub unsafe fn switch_apply(b: &Backend, s: &mut Switch, on: bool) {
 /// The small drawing surface P1 actually uses. A bitmap supplies the static
 /// design; these components supply live text, progress, and genuine hit targets.
 /// No component creates timers or retains the backend beyond a call.
+#[derive(Clone, Copy)]
+#[repr(C)]
 pub struct OverlayBackend {
     pub text_create: unsafe extern "C" fn(*mut c_void, *const u8, i32, u8, u32, i32, i32) -> *mut c_void,
     pub text_set: unsafe extern "C" fn(*mut c_void, *const u8),
@@ -580,6 +583,46 @@ pub struct OverlayBackend {
     pub progress_create: unsafe extern "C" fn(*mut c_void, i32, i32, i32, i32) -> *mut c_void,
     pub progress_set: unsafe extern "C" fn(*mut c_void, u32),
 }
+
+/// Versioned C-layout drawing tables borrowed from Core by a plugin page.
+/// Drawing handles belong to that page. Callbacks and handles must be forgotten
+/// on close; neither backend may be used from a worker or interrupt context.
+#[repr(C)]
+pub struct PluginUi {
+    pub size: u32,
+    pub version: u32,
+    pub backend: Backend,
+    pub overlay: OverlayBackend,
+    pub back: unsafe extern "C" fn(*mut c_void),
+    /// Apply this target's vertical scrolling and scrollbar policy.
+    pub configure_content: unsafe extern "C" fn(*mut c_void),
+}
+
+impl PluginUi {
+    pub const VERSION: u32 = 1;
+    pub const fn new(backend: Backend, overlay: OverlayBackend,
+        back: unsafe extern "C" fn(*mut c_void),
+        configure_content: unsafe extern "C" fn(*mut c_void)) -> Self {
+        Self { size: core::mem::size_of::<Self>() as u32, version:Self::VERSION,
+            backend, overlay, back, configure_content }
+    }
+    /// # Safety
+    /// Pointer must come directly from the current host page-render callback.
+    /// The returned borrow and every created handle expire when that page closes.
+    pub unsafe fn from_raw<'a>(raw: *const c_void) -> Option<&'a Self> {
+        if raw.is_null() || raw as usize % core::mem::align_of::<Self>() != 0 { return None; }
+        let words=raw.cast::<u32>();
+        if words.read() < core::mem::size_of::<Self>() as u32 || words.add(1).read()!=Self::VERSION { return None; }
+        Some(&*raw.cast::<Self>())
+    }
+}
+
+#[cfg(target_pointer_width="32")]
+const _: () = {
+    assert!(core::mem::size_of::<Backend>()==52);
+    assert!(core::mem::size_of::<OverlayBackend>()==20);
+    assert!(core::mem::size_of::<PluginUi>()==88);
+};
 
 pub struct PageHeader {
     pub clock: *mut c_void,
