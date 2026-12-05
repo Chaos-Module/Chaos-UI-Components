@@ -311,6 +311,44 @@ pub unsafe fn toggle_card(b:&Backend,parent:*mut c_void,y:i32,title:&[u8],on:boo
     ToggleCard {surface:bg,switch:sw}
 }
 
+pub const RADIO_CARD_STEP: i32 = 116;
+
+/// Single-choice card from the system-version selection frame (Figma 44:1208).
+/// The caller owns which row is checked. Both circles are decorative.
+pub unsafe fn radio_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    checked: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    let surface = action_card(b, parent, y, title, on_click);
+    if surface.is_null() || !checked {
+        return surface;
+    }
+    let ring = (b.object_create)(surface);
+    if ring.is_null() {
+        return surface;
+    }
+    style_radio_circle(b, ring, 36, THEME.accent);
+    (b.object_align)(ring, ALIGN_RIGHT_MID, -20, 0);
+    let dot = (b.object_create)(ring);
+    if !dot.is_null() {
+        style_radio_circle(b, dot, 24, THEME.text);
+        (b.object_align)(dot, ALIGN_CENTER, 0, 0);
+    }
+    surface
+}
+
+unsafe fn style_radio_circle(b: &Backend, object: *mut c_void, diameter: i32, color: u32) {
+    (b.object_flatten)(object);
+    (b.object_set_size)(object, diameter, diameter);
+    (b.object_set_radius)(object, diameter / 2);
+    (b.object_set_bg)(object, color);
+    (b.object_clear_flag)(object, FLAG_SCROLLABLE | FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+}
+
 /// Two lines measured from Figma, not a settings-specific business widget.
 pub struct InfoCardSpec<'a> {
     pub y: i32,
