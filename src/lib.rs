@@ -297,6 +297,58 @@ pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8]
     surface
 }
 
+/// Host-owned images remain valid until their containing page tree is deleted.
+#[derive(Clone, Copy)]
+pub struct ImageBackend {
+    pub create: unsafe extern "C" fn(*mut c_void, *const c_void) -> *mut c_void,
+}
+
+pub unsafe fn viewer_panel(b: &Backend, parent: *mut c_void, y: i32, height: i32) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(6, y, height.max(480)));
+    if !surface.is_null() { (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE); }
+    surface
+}
+
+/// File content is bounded by the caller. Preserve UTF-8 and newlines and grow
+/// beyond the design's minimum 480 pixels when a page contains long lines.
+pub unsafe fn viewer_text(b: &Backend, parent: *mut c_void, y: i32, text: &[u8]) -> (*mut c_void, i32) {
+    let Some(wrapped) = wrap_card_text(text, 24) else { return (core::ptr::null_mut(), 480); };
+    let height = (i32::from(wrapped.lines) * 32 + 40).max(480);
+    let surface = viewer_panel(b, parent, y, height);
+    if !surface.is_null() {
+        let text = label(b, surface, LabelSpec {text:&wrapped.bytes, size:24, x:20, y:20, ..Default::default()});
+        if !text.is_null() { (b.object_set_size)(text, 284, height - 40); }
+    }
+    (surface, height)
+}
+
+pub unsafe fn viewer_image(b: &Backend, images: &ImageBackend, parent: *mut c_void, y: i32,
+    source: *const c_void, width: i32, height: i32) -> *mut c_void {
+    let panel = viewer_panel(b, parent, y, 480);
+    if panel.is_null() || source.is_null() || !(1..=284).contains(&width) || !(1..=440).contains(&height) { return panel; }
+    let image = (images.create)(panel, source);
+    if !image.is_null() { (b.object_set_size)(image,width,height); (b.object_align)(image, ALIGN_CENTER, 0, 0); }
+    panel
+}
+
+/// The header/clock/back belong to the page. This adds Figma 40:423's two
+/// exported trash glyphs and a single explicit destructive confirmation.
+pub unsafe fn delete_confirmation(b: &Backend, images: &ImageBackend, parent: *mut c_void,
+    small: *const c_void, large: *const c_void, on_confirm: Option<unsafe extern "C" fn(*mut c_void)>) {
+    let button = card(b, parent, CardSpec {x:258,y:6,w:72,h:72});
+    if !button.is_null() {
+        (b.object_set_radius)(button,36); (b.object_set_bg)(button,THEME.danger);
+        (b.object_clear_flag)(button, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
+        if let Some(callback) = on_confirm { bind_card_click(b,button,callback); }
+        if !small.is_null() { let icon=(images.create)(button,small); if !icon.is_null() {(b.object_align)(icon,ALIGN_CENTER,0,0);} }
+    }
+    let tile = card(b, parent, CardSpec {x:104,y:146,w:128,h:128});
+    if !tile.is_null() && !large.is_null() {
+        let icon=(images.create)(tile,large); if !icon.is_null() {(b.object_align)(icon,ALIGN_CENTER,0,0);}
+    }
+    label(b,parent,LabelSpec {text:"确认删除吗\0".as_bytes(),size:32,y:300,centered:true,..Default::default()});
+}
+
 pub struct ToggleCard {
     pub surface:*mut c_void,
     pub switch:Option<Switch>,
@@ -567,6 +619,17 @@ pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut 
 #[cfg(test)]
 mod wrapping_tests {
     use super::*;
+    #[test]
+    fn viewer_wrapping_preserves_whitespace_and_utf8() {
+        for input in ["第一行\n\n第二行", "  indented\n  text", "😀测试长文件内容 不截断\n", "00000020\n00 01 FF FE  ...."] {
+            let source=std::format!("{input}\0");
+            let text=wrap_card_text(source.as_bytes(),24).unwrap();
+            let end=text.bytes.iter().position(|&b|b==0).unwrap();
+            let displayed=core::str::from_utf8(&text.bytes[..end]).unwrap();
+            assert_eq!(displayed.replace('\n',""),input.replace('\n',""));
+            assert!(text.lines>=input.lines().count() as u16);
+        }
+    }
     #[test]
     fn wrapping_card_preserves_full_paths_and_wide_names() {
         for (value, size) in [
