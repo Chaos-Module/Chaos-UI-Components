@@ -843,6 +843,18 @@ pub unsafe fn card_readout(b: &OverlayBackend, parent: *mut c_void, spec: Readou
     CardReadout { value, progress }
 }
 
+/// A module-registered home readout, measured from Figma 7:689.
+/// The module supplies all text and data; this is a generic shared component.
+pub const fn home_readout_height(progress:bool)->i32 {if progress {125}else{112}}
+pub unsafe fn home_readout_card(b:&Backend,overlay:&OverlayBackend,parent:*mut c_void,
+    y:i32,title:&[u8],progress:bool)->CardReadout {
+    let surface=card(b,parent,CardSpec::at(7,y,home_readout_height(progress)));
+    if surface.is_null() {return CardReadout {value:surface,progress:surface};}
+    label(b,surface,LabelSpec {text:title,size:32,color:THEME.text,x:20,y:14,centered:false});
+    card_readout(overlay,surface,ReadoutSpec {x:20,y:61,
+        progress:if progress {Some((20,103,284,13))}else{None}})
+}
+
 /// floor(used * 100 / total), without overflow or a target-specific u64 divide
 /// runtime. UI owners call this at most once per refresh, outside draw loops.
 pub fn usage_percent(used: u32, total: u32) -> Option<u32> {
