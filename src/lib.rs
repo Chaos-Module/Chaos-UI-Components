@@ -398,7 +398,7 @@ const INFO_VALUE_LINE: i32 = 37;
 pub const INFO_CARD_TEXT_BYTES: usize = 340;
 
 struct CardText {
-    bytes: [u8; 384],
+    bytes: [u8; 432],
     lines: u16,
 }
 
@@ -406,20 +406,34 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
     let len = value.iter().position(|&byte| byte == 0)?;
     if len > INFO_CARD_TEXT_BYTES { return None; }
     let value = core::str::from_utf8(&value[..len]).ok()?;
-    let mut text = CardText { bytes: [0; 384], lines: 1 };
+    let mut text = CardText { bytes: [0; 432], lines: 0 };
     let mut offset = 0;
-    let mut line_width = 0;
-    for character in value.chars() {
-        if character == '\n' {
-            *text.bytes.get_mut(offset)? = b'\n';
-            offset += 1;
-            line_width = 0;
+    for mut remaining in value.split('\n') {
+        loop {
+            if text.lines != 0 {
+                *text.bytes.get_mut(offset)? = b'\n';
+                offset += 1;
+            }
             text.lines += 1;
-            continue;
+            let end = card_line_end(remaining, font_size);
+            text.bytes.get_mut(offset..offset + end)?.copy_from_slice(&remaining.as_bytes()[..end]);
+            offset += end;
+            remaining = &remaining[end..];
+            if remaining.is_empty() { break; }
         }
+    }
+    *text.bytes.get_mut(offset)? = 0;
+    Some(text)
+}
+
+fn card_line_end(value: &str, font_size: i32) -> usize {
+    let limit = INFO_CARD_WIDTH * 10;
+    let mut width = 0;
+    let mut separator = None;
+    for (index, character) in value.char_indices() {
         // Conservative MiSans advances in tenths of an em, including a margin
         // for the medium weight and integer rendering on the band.
-        let advance = match character {
+        width += match character {
             'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' => 4,
             ' ' | '-' | '_' | '/' | '\\' | '(' | ')' | 'f' | 'r' | 't' => 5,
             'm' | 'w' | 'M' | 'W' | '@' | '%' => 11,
@@ -427,21 +441,12 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
             ' '..='~' => 7,
             _ => 11,
         } * font_size;
-        if line_width != 0 && line_width + advance > INFO_CARD_WIDTH * 10 {
-            *text.bytes.get_mut(offset)? = b'\n';
-            offset += 1;
-            line_width = 0;
-            text.lines += 1;
+        if width > limit { return separator.unwrap_or(index); }
+        if width >= limit / 2 && matches!(character, ' ' | '-' | '_' | '/' | '\\') {
+            separator = Some(index + character.len_utf8());
         }
-        let mut encoded = [0; 4];
-        let bytes = character.encode_utf8(&mut encoded).as_bytes();
-        let end = offset + bytes.len();
-        text.bytes.get_mut(offset..end)?.copy_from_slice(bytes);
-        offset = end;
-        line_width += advance;
     }
-    *text.bytes.get_mut(offset)? = 0;
-    Some(text)
+    value.len()
 }
 
 /// For text such as file names and paths whose width is unknown until display.
@@ -543,6 +548,10 @@ mod wrapping_tests {
         maximum[INFO_CARD_TEXT_BYTES] = 0;
         let wrapped = wrap_card_text(&maximum, INFO_TITLE_SIZE).unwrap();
         assert_eq!(wrapped.bytes.iter().filter(|&&byte| byte == b'W').count(), INFO_CARD_TEXT_BYTES);
+        let wrapped = wrap_card_text(b"p67-long-file-name-with-a-complete-extension.txt\0", INFO_TITLE_SIZE).unwrap();
+        let end = wrapped.bytes.iter().position(|&byte| byte == 0).unwrap();
+        assert_eq!(core::str::from_utf8(&wrapped.bytes[..end]).unwrap(),
+            "p67-long-file-\nname-with-a-\ncomplete-\nextension.txt");
     }
     #[test]
     fn device_names_have_two_word_preserving_lines_and_safe_bottom_padding() {
