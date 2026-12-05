@@ -281,7 +281,19 @@ pub unsafe fn list_spacer(b: &Backend, parent: *mut c_void, y: i32, height: i32)
 /// An absent action leaves an explicitly unavailable entry non-clickable.
 pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
-    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, 106));
+    action_card_with_height(b, parent, y, 106, title, on_click)
+}
+
+/// Single-line action surfaces for permission lists and compact settings cards.
+pub unsafe fn action_card_with_height(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height));
     if surface.is_null() { return surface; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     if let Some(callback) = on_click {
@@ -306,9 +318,37 @@ pub struct ToggleCard {
 /// Resource ownership and enabled state belong to the caller. No timers.
 pub unsafe fn toggle_card(b:&Backend,parent:*mut c_void,y:i32,title:&[u8],on:bool,
     on_click:Option<unsafe extern "C" fn(*mut c_void)>)->ToggleCard {
-    let bg=action_card(b,parent,y,title,on_click);
-    let sw=if bg.is_null() {None}else{Some(switch_geometry(b,bg,228,30,on,76,46,36,5))};
-    ToggleCard {surface:bg,switch:sw}
+    toggle_card_at_height(b, parent, y, 106, title, on, on_click)
+}
+
+/// Compact switch card from ChaosConnect (Figma 2:208).
+pub unsafe fn compact_toggle_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    on: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> ToggleCard {
+    toggle_card_at_height(b, parent, y, 74, title, on, on_click)
+}
+
+unsafe fn toggle_card_at_height(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    on: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> ToggleCard {
+    let surface = action_card_with_height(b, parent, y, height, title, on_click);
+    let switch = if surface.is_null() {
+        None
+    } else {
+        Some(switch_geometry(b, surface, 228, (height - 46) / 2, on, 76, 46, 36, 5))
+    };
+    ToggleCard { surface, switch }
 }
 
 pub const RADIO_CARD_STEP: i32 = 116;
