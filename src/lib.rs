@@ -390,34 +390,115 @@ pub fn info_card_height(lines:u16)->i32 {
     61+37*i32::from(lines)+if lines==1 {14}else{20}
 }
 
+const INFO_CARD_WIDTH: i32 = 284;
+const INFO_TITLE_SIZE: i32 = 32;
+const INFO_VALUE_SIZE: i32 = 28;
+const INFO_TITLE_LINE: i32 = 42;
+const INFO_VALUE_LINE: i32 = 37;
+pub const INFO_CARD_TEXT_BYTES: usize = 340;
+
+struct CardText {
+    bytes: [u8; 384],
+    lines: u16,
+}
+
+fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
+    let len = value.iter().position(|&byte| byte == 0)?;
+    if len > INFO_CARD_TEXT_BYTES { return None; }
+    let value = core::str::from_utf8(&value[..len]).ok()?;
+    let mut text = CardText { bytes: [0; 384], lines: 1 };
+    let mut offset = 0;
+    let mut line_width = 0;
+    for character in value.chars() {
+        if character == '\n' {
+            *text.bytes.get_mut(offset)? = b'\n';
+            offset += 1;
+            line_width = 0;
+            text.lines += 1;
+            continue;
+        }
+        // Conservative MiSans advances in tenths of an em, including a margin
+        // for the medium weight and integer rendering on the band.
+        let advance = match character {
+            'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' => 4,
+            ' ' | '-' | '_' | '/' | '\\' | '(' | ')' | 'f' | 'r' | 't' => 5,
+            'm' | 'w' | 'M' | 'W' | '@' | '%' => 11,
+            'A'..='Z' => 9,
+            ' '..='~' => 7,
+            _ => 11,
+        } * font_size;
+        if line_width != 0 && line_width + advance > INFO_CARD_WIDTH * 10 {
+            *text.bytes.get_mut(offset)? = b'\n';
+            offset += 1;
+            line_width = 0;
+            text.lines += 1;
+        }
+        let mut encoded = [0; 4];
+        let bytes = character.encode_utf8(&mut encoded).as_bytes();
+        let end = offset + bytes.len();
+        text.bytes.get_mut(offset..end)?.copy_from_slice(bytes);
+        offset = end;
+        line_width += advance;
+    }
+    *text.bytes.get_mut(offset)? = 0;
+    Some(text)
+}
+
+/// For text such as file names and paths whose width is unknown until display.
+/// Returns the card and occupied height so the caller can place the next row.
+pub unsafe fn wrapping_info_card(
+    b: &Backend,
+    parent: *mut c_void,
+    spec: InfoCardSpec<'_>,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> Option<(InfoCard, i32)> {
+    let title = wrap_card_text(spec.title, INFO_TITLE_SIZE)?;
+    let value = wrap_card_text(spec.value, INFO_VALUE_SIZE)?;
+    let spec = InfoCardSpec { y: spec.y, title: &title.bytes, value: &value.bytes };
+    let card = info_card_text(b, parent, spec, title.lines, value.lines);
+    if let Some(callback) = on_click { bind_card_click(b, card.surface, callback); }
+    let height = info_card_height(value.lines) + INFO_TITLE_LINE * i32::from(title.lines - 1);
+    Some((card, height))
+}
+
 pub unsafe fn info_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>) -> InfoCard {
     info_card_lines(b,parent,spec,1)
 }
 
 /// Expand values such as a real device model without clipping into other rows.
 pub unsafe fn info_card_lines(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>, lines:u16) -> InfoCard {
-    let lines=lines.max(1);
-    let surface = card(b, parent, CardSpec::at(6, spec.y, info_card_height(lines)));
+    info_card_text(b, parent, spec, 1, lines.max(1))
+}
+
+unsafe fn info_card_text(
+    b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>, title_lines: u16, value_lines: u16,
+) -> InfoCard {
+    let extra_title_height = INFO_TITLE_LINE * i32::from(title_lines - 1);
+    let surface = card(b, parent, CardSpec::at(6, spec.y, info_card_height(value_lines) + extra_title_height));
     if surface.is_null() { return InfoCard { surface, title: surface, value: surface }; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     let title = label(b, surface, LabelSpec {
-        text: spec.title, size: 32, color: THEME.text, x:20, y:14, centered:false,
+        text: spec.title, size: INFO_TITLE_SIZE, color: THEME.text, x:20, y:14, centered:false,
     });
     let value = label(b, surface, LabelSpec {
-        text: spec.value, size: 28, color: THEME.text_dim, x:20, y:61, centered:false,
+        text: spec.value, size: INFO_VALUE_SIZE, color: THEME.text_dim, x:20, y:61 + extra_title_height, centered:false,
     });
-    if !value.is_null() { (b.object_set_size)(value,284,37 * i32::from(lines)); }
+    if !value.is_null() { (b.object_set_size)(value,INFO_CARD_WIDTH,INFO_VALUE_LINE * i32::from(value_lines)); }
     InfoCard { surface, title, value }
 }
 
 pub unsafe fn navigation_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>,
     on_click: unsafe extern "C" fn(*mut c_void)) -> InfoCard {
     let item = info_card(b, parent, spec);
-    if !item.surface.is_null() {
-        (b.object_add_flag)(item.surface, FLAG_CLICKABLE);
-        (b.object_on_click)(item.surface, on_click);
-    }
+    bind_card_click(b, item.surface, on_click);
     item
+}
+
+unsafe fn bind_card_click(b: &Backend, surface: *mut c_void, on_click: unsafe extern "C" fn(*mut c_void)) {
+    if !surface.is_null() {
+        (b.object_add_flag)(surface, FLAG_CLICKABLE);
+        (b.object_on_click)(surface, on_click);
+    }
 }
 
 /// Fixed five-line contributor block; names are content owned by the caller.
@@ -443,6 +524,26 @@ pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut 
 #[cfg(test)]
 mod wrapping_tests {
     use super::*;
+    #[test]
+    fn wrapping_card_preserves_full_paths_and_wide_names() {
+        for (value, size) in [
+            ("/data/qa-demo/note.txt", INFO_VALUE_SIZE),
+            ("media_manage_data.bin", INFO_TITLE_SIZE),
+            ("MMMMMMMMMMMMMMMMMMMMMMMM", INFO_TITLE_SIZE),
+            ("目录/节日照片/长文件名 1234567890.txt", INFO_TITLE_SIZE),
+        ] {
+            let input = std::format!("{value}\0");
+            let wrapped = wrap_card_text(input.as_bytes(), size).unwrap();
+            let end = wrapped.bytes.iter().position(|&byte| byte == 0).unwrap();
+            let rendered = core::str::from_utf8(&wrapped.bytes[..end]).unwrap();
+            assert!(wrapped.lines > 1);
+            assert_eq!(rendered.replace('\n', ""), value);
+        }
+        let mut maximum = [b'W'; INFO_CARD_TEXT_BYTES + 1];
+        maximum[INFO_CARD_TEXT_BYTES] = 0;
+        let wrapped = wrap_card_text(&maximum, INFO_TITLE_SIZE).unwrap();
+        assert_eq!(wrapped.bytes.iter().filter(|&&byte| byte == b'W').count(), INFO_CARD_TEXT_BYTES);
+    }
     #[test]
     fn device_names_have_two_word_preserving_lines_and_safe_bottom_padding() {
         for (input,expected) in [
