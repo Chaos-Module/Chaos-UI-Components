@@ -281,7 +281,19 @@ pub unsafe fn list_spacer(b: &Backend, parent: *mut c_void, y: i32, height: i32)
 /// An absent action leaves an explicitly unavailable entry non-clickable.
 pub unsafe fn action_card(b: &Backend, parent: *mut c_void, y: i32, title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>) -> *mut c_void {
-    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, 106));
+    action_card_with_height(b, parent, y, 106, title, on_click)
+}
+
+/// Single-line action surfaces for permission lists and compact settings cards.
+pub unsafe fn action_card_with_height(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height));
     if surface.is_null() { return surface; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     if let Some(callback) = on_click {
@@ -358,9 +370,37 @@ pub struct ToggleCard {
 /// Resource ownership and enabled state belong to the caller. No timers.
 pub unsafe fn toggle_card(b:&Backend,parent:*mut c_void,y:i32,title:&[u8],on:bool,
     on_click:Option<unsafe extern "C" fn(*mut c_void)>)->ToggleCard {
-    let bg=action_card(b,parent,y,title,on_click);
-    let sw=if bg.is_null() {None}else{Some(switch_geometry(b,bg,228,30,on,76,46,36,5))};
-    ToggleCard {surface:bg,switch:sw}
+    toggle_card_at_height(b, parent, y, 106, title, on, on_click)
+}
+
+/// Compact switch card from ChaosConnect (Figma 2:208).
+pub unsafe fn compact_toggle_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    on: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> ToggleCard {
+    toggle_card_at_height(b, parent, y, 74, title, on, on_click)
+}
+
+unsafe fn toggle_card_at_height(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    on: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> ToggleCard {
+    let surface = action_card_with_height(b, parent, y, height, title, on_click);
+    let switch = if surface.is_null() {
+        None
+    } else {
+        Some(switch_geometry(b, surface, 228, (height - 46) / 2, on, 76, 46, 36, 5))
+    };
+    ToggleCard { surface, switch }
 }
 
 pub const RADIO_CARD_STEP: i32 = 116;
@@ -701,17 +741,17 @@ fn button_color(kind: ButtonKind) -> u32 {
     }
 }
 
-pub struct ButtonSpec {
+pub struct ButtonSpec<'a> {
     pub x: i32,
     pub y: i32,
     pub w: i32,
     pub h: i32,
     pub kind: ButtonKind,
-    pub text: &'static [u8],
+    pub text: &'a [u8],
 }
 
-impl ButtonSpec {
-    pub const fn new(y: i32, kind: ButtonKind, text: &'static [u8]) -> Self {
+impl<'a> ButtonSpec<'a> {
+    pub const fn new(y: i32, kind: ButtonKind, text: &'a [u8]) -> Self {
         Self { x: THEME.btn_x, y, w: THEME.btn_w, h: THEME.btn_h, kind, text }
     }
 }
@@ -724,8 +764,18 @@ pub struct Button {
 pub unsafe fn button(
     b: &Backend,
     parent: *mut c_void,
-    spec: ButtonSpec,
+    spec: ButtonSpec<'_>,
     on_click: unsafe extern "C" fn(*mut c_void),
+) -> Button {
+    button_with_font(b, parent, spec, THEME.font_button, Some(on_click))
+}
+
+unsafe fn button_with_font(
+    b: &Backend,
+    parent: *mut c_void,
+    spec: ButtonSpec<'_>,
+    font: i32,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> Button {
     let obj = (b.object_create)(parent);
     if obj.is_null() {
@@ -736,20 +786,104 @@ pub unsafe fn button(
     (b.object_set_radius)(obj, spec.h / 2);
     (b.object_set_bg)(obj, button_color(spec.kind));
     (b.object_clear_flag)(obj, FLAG_SCROLLABLE);
-    (b.object_add_flag)(obj, FLAG_CLICKABLE);
-    (b.object_add_flag)(obj, FLAG_EVENT_BUBBLE);
     (b.object_align)(obj, ALIGN_TOP_LEFT, spec.x, spec.y);
-    (b.object_on_click)(obj, on_click);
+    if let Some(on_click) = on_click {
+        (b.object_add_flag)(obj, FLAG_CLICKABLE);
+        (b.object_add_flag)(obj, FLAG_EVENT_BUBBLE);
+        (b.object_on_click)(obj, on_click);
+    } else {
+        (b.object_clear_flag)(obj, FLAG_CLICKABLE);
+    }
 
     let l = (b.label_create)(obj);
     if !l.is_null() {
         (b.object_flatten)(l);
         (b.label_set_text)(l, spec.text.as_ptr());
         (b.label_set_color)(l, THEME.text);
-        (b.label_set_font_size)(l, THEME.font_button);
+        (b.label_set_font_size)(l, font);
         (b.object_align)(l, ALIGN_CENTER, 0, 0);
     }
     Button { obj, label: l }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeyLayout {
+    Lower,
+    Upper,
+    Symbols,
+}
+
+pub const KEYBOARD_SHIFT: u16 = 128;
+pub const KEYBOARD_MODE: u16 = 129;
+pub const KEYBOARD_BACKSPACE: u16 = 130;
+pub const KEYBOARD_CLEAR: u16 = 131;
+pub const KEYBOARD_SUBMIT: u16 = 132;
+
+/// Draw an input grid. Key callbacks are supplied by the page owner.
+/// The grid returns its content height and retains no input state.
+pub unsafe fn keyboard(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    layout: KeyLayout,
+    mut callback: impl FnMut(u16) -> Option<unsafe extern "C" fn(*mut c_void)>,
+) -> i32 {
+    const KEY_STEP: i32 = 32;
+    const ROW_STEP: i32 = 54;
+    const KEY_HEIGHT: i32 = 48;
+    const TOOL_WIDTH: i32 = 62;
+    const TOOL_STEP: i32 = 66;
+
+    let rows: [&[u8]; 3] = match layout {
+        KeyLayout::Lower => [b"qwertyuiop", b"asdfghjkl", b"zxcvbnm"],
+        KeyLayout::Upper => [b"QWERTYUIOP", b"ASDFGHJKL", b"ZXCVBNM"],
+        KeyLayout::Symbols => [b"1234567890", b"-_.+@#()!", b"&,$[]=~"],
+    };
+    for (row, keys) in rows.into_iter().enumerate() {
+        let x = (THEME.screen_w - keys.len() as i32 * KEY_STEP + 2) / 2;
+        for (column, &key) in keys.iter().enumerate() {
+            let text = [key, 0];
+            button_with_font(b, parent, ButtonSpec {
+                x: x + column as i32 * KEY_STEP,
+                y: y + row as i32 * ROW_STEP,
+                w: KEY_STEP - 2,
+                h: KEY_HEIGHT,
+                kind: ButtonKind::Secondary,
+                text: &text,
+            }, 24, callback(u16::from(key)));
+        }
+    }
+
+    let (mode, edit, edit_key): (&[u8], &[u8], u16) = match layout {
+        KeyLayout::Lower => (b"123\0", "大写\0".as_bytes(), KEYBOARD_SHIFT),
+        KeyLayout::Upper => (b"123\0", "小写\0".as_bytes(), KEYBOARD_SHIFT),
+        KeyLayout::Symbols => (b"ABC\0", "清空\0".as_bytes(), KEYBOARD_CLEAR),
+    };
+    let controls = [
+        (KEYBOARD_MODE, mode),
+        (edit_key, edit),
+        (u16::from(b' '), "空格\0".as_bytes()),
+        (KEYBOARD_BACKSPACE, "退格\0".as_bytes()),
+        (KEYBOARD_SUBMIT, "确定\0".as_bytes()),
+    ];
+    let x = (THEME.screen_w - (controls.len() as i32 - 1) * TOOL_STEP - TOOL_WIDTH) / 2;
+    for (column, (key, text)) in controls.into_iter().enumerate() {
+        let action = callback(key);
+        let kind = if key == KEYBOARD_SUBMIT && action.is_some() {
+            ButtonKind::Primary
+        } else {
+            ButtonKind::Secondary
+        };
+        button_with_font(b, parent, ButtonSpec {
+            x: x + column as i32 * TOOL_STEP,
+            y: y + 3 * ROW_STEP,
+            w: TOOL_WIDTH,
+            h: KEY_HEIGHT,
+            kind,
+            text,
+        }, 24, action);
+    }
+    4 * ROW_STEP
 }
 
 // ===========================================================================
