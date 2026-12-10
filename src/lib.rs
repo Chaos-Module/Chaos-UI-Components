@@ -652,8 +652,16 @@ pub unsafe fn contributors_card(b: &Backend, parent: *mut c_void, y: i32,
 
 pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut c_void,
     title: &[u8], on_back: unsafe extern "C" fn(*mut c_void)) -> PageHeader {
-    label(b,parent,LabelSpec { text:title,size:32,color:THEME.text,x:0,y:35,centered:true });
-    page_header(overlay,parent,on_back)
+    let title = label(b,parent,LabelSpec { text:title,size:32,color:THEME.text,x:0,y:35,centered:true });
+    let mut header = page_header(overlay,parent,on_back);
+    header.title = title;
+    header
+}
+
+/// Optional page composition offset, measured from Figma 44:893 (+14px).
+/// Keep long titles clear of the back button without reimplementing a header.
+pub unsafe fn header_title_offset(b: &Backend, title: *mut c_void, x: i32) {
+    if !title.is_null() { (b.object_align)(title, ALIGN_TOP_MID, x.clamp(-24,24), 35); }
 }
 
 #[cfg(test)]
@@ -1003,6 +1011,7 @@ const _: () = {
 };
 
 pub struct PageHeader {
+    pub title: *mut c_void,
     pub clock: *mut c_void,
     pub back: *mut c_void,
 }
@@ -1011,6 +1020,7 @@ pub unsafe fn page_header(
     b: &OverlayBackend, root: *mut c_void, on_back: unsafe extern "C" fn(*mut c_void),
 ) -> PageHeader {
     PageHeader {
+        title: core::ptr::null_mut(),
         clock: (b.text_create)(root, b"--:--\0".as_ptr(), 24, 153, ALIGN_TOP_MID, 0, 7),
         back: (b.hit_create)(root, 6, 6, 72, 72, on_back),
     }
