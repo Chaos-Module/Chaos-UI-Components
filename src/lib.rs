@@ -894,6 +894,95 @@ pub unsafe fn keyboard(
     4 * ROW_STEP
 }
 
+/// Latest Figma keyboard. Separate backend extension preserves the original
+/// 52-byte Backend ABI used by existing plugins.
+#[derive(Clone, Copy)]
+pub struct KeyboardBackend {
+    pub horizontal_scroll: unsafe extern "C" fn(*mut c_void),
+}
+#[derive(Clone, Copy)]
+pub struct KeyboardIcons {
+    pub hide: *const c_void,
+    pub shift: *const c_void,
+    pub caps: *const c_void,
+    pub backspace: *const c_void,
+    pub space: *const c_void,
+    pub english: *const c_void,
+}
+pub const KEYBOARD_HIDE: u16 = 133;
+
+/// Rounded key with a 2px native-pixel approximation of the 1.5px Figma border.
+/// The inner surface and label cannot steal clicks or scroll gestures.
+pub unsafe fn keyboard_keycap(b:&Backend, images:&ImageBackend, parent:*mut c_void,
+    x:i32,y:i32,w:i32,text:&[u8],icon:*const c_void,
+    callback:Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
+    let outer=(b.object_create)(parent);
+    if outer.is_null() {return outer;}
+    (b.object_flatten)(outer);(b.object_set_size)(outer,w,47);
+    (b.object_align)(outer,ALIGN_TOP_LEFT,x,y);
+    (b.object_set_bg)(outer,0x333333);(b.object_set_radius)(outer,24);
+    (b.object_clear_flag)(outer,FLAG_SCROLLABLE|FLAG_EVENT_BUBBLE);
+    if let Some(cb)=callback {(b.object_add_flag)(outer,FLAG_CLICKABLE);(b.object_on_click)(outer,cb);}
+    else {(b.object_clear_flag)(outer,FLAG_CLICKABLE);}
+    let inner=(b.object_create)(outer);
+    if !inner.is_null() {
+        (b.object_flatten)(inner);(b.object_set_size)(inner,w-4,43);
+        (b.object_align)(inner,ALIGN_CENTER,0,0);(b.object_set_bg)(inner,THEME.surface);
+        (b.object_set_radius)(inner,22);
+        (b.object_clear_flag)(inner,FLAG_CLICKABLE|FLAG_SCROLLABLE);
+    }
+    if icon.is_null() {
+        let legend=label(b,outer,LabelSpec {text,size:26,..Default::default()});
+        if !legend.is_null() {(b.object_align)(legend,ALIGN_CENTER,0,0);}
+    } else {
+        let image=(images.create)(outer,icon);
+        if !image.is_null() {(b.object_align)(image,ALIGN_CENTER,0,0);}
+    }
+    outer
+}
+
+/// Returns the root; all objects belong to the current page. Glyphs remain
+/// uppercase as in the design; the caller chooses the actual inserted case.
+pub unsafe fn keyboard_panel(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
+    parent:*mut c_void,y:i32,layout:KeyLayout,icons:KeyboardIcons,
+    mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
+    let root=(b.object_create)(parent);
+    if root.is_null() {return root;}
+    (b.object_flatten)(root);(b.object_set_size)(root,336,196);
+    (b.object_align)(root,ALIGN_TOP_LEFT,0,y);(b.object_set_bg)(root,THEME.bg);
+    (b.object_set_radius)(root,13);(b.object_clear_flag)(root,FLAG_SCROLLABLE|FLAG_CLICKABLE);
+    if layout==KeyLayout::Symbols {
+        keyboard_keycap(b,images,root,6,6,160,b"",icons.english,callback(KEYBOARD_MODE));
+        keyboard_keycap(b,images,root,170,6,160,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+    } else {
+        keyboard_keycap(b,images,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
+        keyboard_keycap(b,images,root,57,6,109,b"",if layout==KeyLayout::Upper {icons.caps}else{icons.shift},callback(KEYBOARD_SHIFT));
+        keyboard_keycap(b,images,root,170,6,109,b"123\0",core::ptr::null(),callback(KEYBOARD_MODE));
+        keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+    }
+    let viewport=(b.object_create)(root);
+    if viewport.is_null() {return root;}
+    (b.object_flatten)(viewport);(b.object_set_size)(viewport,324,133);
+    (b.object_align)(viewport,ALIGN_TOP_LEFT,6,57);
+    (b.object_clear_flag)(viewport,FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
+    (b.object_add_flag)(viewport,FLAG_SCROLLABLE);(scroll.horizontal_scroll)(viewport);
+    let area=(b.object_create)(viewport);
+    if area.is_null() {return root;}
+    (b.object_flatten)(area);(b.object_set_size)(area,if layout==KeyLayout::Symbols {600}else{500},133);
+    (b.object_align)(area,ALIGN_TOP_LEFT,0,0);(b.object_clear_flag)(area,FLAG_SCROLLABLE|FLAG_CLICKABLE);
+    let rows=if layout==KeyLayout::Symbols {["1234567890","~!@#%“”*?/","{}()-_:;,。."]}
+             else {["QWERTYUIOP","ASDFGHJKL","ZXCVBNM "]};
+    for (row,keys) in rows.iter().enumerate() {
+        for (column,key) in keys.chars().enumerate() {
+            let x=((row as i32*1005/40)+(column as i32*201+2)/4) as i32;
+            let mut text=[0u8;5];key.encode_utf8(&mut text);
+            keyboard_keycap(b,images,area,x,row as i32*43,47,&text,
+                if key==' ' {icons.space}else{core::ptr::null()},callback(key as u16));
+        }
+    }
+    root
+}
+
 // ===========================================================================
 // Switch
 // ===========================================================================
