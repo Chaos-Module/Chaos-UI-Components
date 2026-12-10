@@ -819,6 +819,7 @@ pub enum KeyLayout {
     Lower,
     Upper,
     Symbols,
+    Chinese,
 }
 
 pub const KEYBOARD_SHIFT: u16 = 128;
@@ -843,7 +844,7 @@ pub unsafe fn keyboard(
     const TOOL_STEP: i32 = 66;
 
     let rows: [&[u8]; 3] = match layout {
-        KeyLayout::Lower => [b"qwertyuiop", b"asdfghjkl", b"zxcvbnm"],
+        KeyLayout::Lower | KeyLayout::Chinese => [b"qwertyuiop", b"asdfghjkl", b"zxcvbnm"],
         KeyLayout::Upper => [b"QWERTYUIOP", b"ASDFGHJKL", b"ZXCVBNM"],
         KeyLayout::Symbols => [b"1234567890", b"-_.+@#()!", b"&,$[]=~"],
     };
@@ -863,7 +864,7 @@ pub unsafe fn keyboard(
     }
 
     let (mode, edit, edit_key): (&[u8], &[u8], u16) = match layout {
-        KeyLayout::Lower => (b"123\0", "大写\0".as_bytes(), KEYBOARD_SHIFT),
+        KeyLayout::Lower | KeyLayout::Chinese => (b"123\0", "大写\0".as_bytes(), KEYBOARD_SHIFT),
         KeyLayout::Upper => (b"123\0", "小写\0".as_bytes(), KEYBOARD_SHIFT),
         KeyLayout::Symbols => (b"ABC\0", "清空\0".as_bytes(), KEYBOARD_CLEAR),
     };
@@ -899,7 +900,29 @@ pub unsafe fn keyboard(
 #[derive(Clone, Copy)]
 pub struct KeyboardBackend {
     pub horizontal_scroll: unsafe extern "C" fn(*mut c_void),
+    pub get_x:unsafe extern "C" fn(*mut c_void)->i32,
+    pub set_x:unsafe extern "C" fn(*mut c_void,i32),
 }
+/// Page-owned viewport snapshot. Capture before deleting the old objects;
+/// restoring uses the backend's bounded absolute scroll with animation off.
+pub struct KeyboardScroll {
+    pub keys:[i32;2],
+    pub candidates:i32,
+    pub key_view:*mut c_void,
+    pub candidate_view:*mut c_void,
+    layout:usize,
+}
+impl KeyboardScroll {
+    pub const fn new()->Self {Self {keys:[0;2],candidates:0,key_view:core::ptr::null_mut(),candidate_view:core::ptr::null_mut(),layout:0}}
+    pub unsafe fn capture(&mut self,b:&KeyboardBackend) {
+        if !self.key_view.is_null() {self.keys[self.layout]=(b.get_x)(self.key_view).max(0);}
+        if !self.candidate_view.is_null() {self.candidates=(b.get_x)(self.candidate_view).max(0);}
+        self.key_view=core::ptr::null_mut();self.candidate_view=core::ptr::null_mut();
+    }
+}
+pub const KEYBOARD_CANDIDATE_BASE:u16=256;
+pub const KEYBOARD_CANDIDATES:usize=12;
+
 #[derive(Clone, Copy)]
 pub struct KeyboardIcons {
     pub hide: *const c_void,
@@ -946,12 +969,24 @@ pub unsafe fn keyboard_keycap(b:&Backend, images:&ImageBackend, parent:*mut c_vo
 pub unsafe fn keyboard_panel(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
     parent:*mut c_void,y:i32,layout:KeyLayout,icons:KeyboardIcons,
     mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
+    keyboard_panel_stateful(b,images,scroll,parent,y,layout,icons,&[],&mut KeyboardScroll::new(),&mut callback)
+}
+
+pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
+    parent:*mut c_void,y:i32,layout:KeyLayout,icons:KeyboardIcons,candidates:&[&[u8]],
+    state:&mut KeyboardScroll,
+    mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
     let root=(b.object_create)(parent);
     if root.is_null() {return root;}
     (b.object_flatten)(root);(b.object_set_size)(root,336,196);
     (b.object_align)(root,ALIGN_TOP_LEFT,0,y);(b.object_set_bg)(root,THEME.bg);
     (b.object_set_radius)(root,13);(b.object_clear_flag)(root,FLAG_SCROLLABLE|FLAG_CLICKABLE);
-    if layout==KeyLayout::Symbols {
+    if layout==KeyLayout::Chinese {
+        keyboard_keycap(b,images,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
+        keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+        state.candidate_view=keyboard_candidate_strip(b,images,scroll,root,candidates,&mut callback);
+        if !state.candidate_view.is_null() {(scroll.set_x)(state.candidate_view,state.candidates);}
+    } else if layout==KeyLayout::Symbols {
         keyboard_keycap(b,images,root,6,6,160,b"",icons.english,callback(KEYBOARD_MODE));
         keyboard_keycap(b,images,root,170,6,160,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
     } else {
@@ -964,6 +999,7 @@ pub unsafe fn keyboard_panel(b:&Backend,images:&ImageBackend,scroll:&KeyboardBac
     if viewport.is_null() {return root;}
     (b.object_flatten)(viewport);(b.object_set_size)(viewport,324,133);
     (b.object_align)(viewport,ALIGN_TOP_LEFT,6,57);
+    state.layout=if layout==KeyLayout::Symbols {1}else{0};state.key_view=viewport;
     (b.object_clear_flag)(viewport,FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
     (b.object_add_flag)(viewport,FLAG_SCROLLABLE);(scroll.horizontal_scroll)(viewport);
     let area=(b.object_create)(viewport);
@@ -980,7 +1016,49 @@ pub unsafe fn keyboard_panel(b:&Backend,images:&ImageBackend,scroll:&KeyboardBac
                 if key==' ' {icons.space}else{core::ptr::null()},callback(key as u16));
         }
     }
+    (scroll.set_x)(viewport,state.keys[state.layout]);
     root
+}
+
+/// One shared capsule, with independent transparent hit targets for candidates.
+/// The viewport clips long phrases and exposes every candidate by native scroll.
+pub unsafe fn keyboard_candidate_strip(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
+    parent:*mut c_void,candidates:&[&[u8]],
+    mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
+    let capsule=keyboard_keycap(b,images,parent,57,6,222,b"\0",core::ptr::null(),None);
+    if capsule.is_null() {return capsule;}
+    let viewport=(b.object_create)(capsule);
+    if viewport.is_null() {return viewport;}
+    (b.object_flatten)(viewport);(b.object_set_size)(viewport,218,43);
+    (b.object_align)(viewport,ALIGN_TOP_LEFT,2,2);
+    (b.object_clear_flag)(viewport,FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
+    (b.object_add_flag)(viewport,FLAG_SCROLLABLE);(scroll.horizontal_scroll)(viewport);
+    let area=(b.object_create)(viewport);
+    if area.is_null() {return core::ptr::null_mut();}
+    (b.object_flatten)(area);(b.object_clear_flag)(area,FLAG_CLICKABLE|FLAG_SCROLLABLE);
+    (b.object_align)(area,ALIGN_TOP_LEFT,0,0);
+    if candidates.is_empty() {
+        label(b,area,LabelSpec {text:"拼音\0".as_bytes(),size:26,x:10,y:6,..Default::default()});
+        (b.object_set_size)(area,218,43);return viewport;
+    }
+    let mut x=0;
+    for (index,text) in candidates.iter().take(KEYBOARD_CANDIDATES).enumerate() {
+        let content=&text[..text.len().saturating_sub(1)];
+        let count=core::str::from_utf8(content).map_or(1,|s|s.chars().count());
+        let width=count as i32*26+24;
+        let item=(b.object_create)(area);
+        if item.is_null() {continue;}
+        (b.object_flatten)(item);(b.object_set_size)(item,width,43);
+        (b.object_align)(item,ALIGN_TOP_LEFT,x,0);
+        (b.object_clear_flag)(item,FLAG_SCROLLABLE|FLAG_EVENT_BUBBLE);
+        if let Some(cb)=callback(KEYBOARD_CANDIDATE_BASE+index as u16) {
+            (b.object_add_flag)(item,FLAG_CLICKABLE);(b.object_on_click)(item,cb);
+        } else {(b.object_clear_flag)(item,FLAG_CLICKABLE);}
+        let legend=label(b,item,LabelSpec {text,size:26,..Default::default()});
+        if !legend.is_null() {(b.object_align)(legend,ALIGN_CENTER,0,0);}
+        x+=width;
+    }
+    (b.object_set_size)(area,x.max(218),43);viewport
 }
 
 // ===========================================================================
