@@ -1162,7 +1162,44 @@ pub struct Switch {
     pub track: *mut c_void,
     pub knob: *mut c_void,
     pub on: bool,
-    inset:i32,
+    inset: i32,
+    travel: i32,
+}
+
+/// The geometry needed to paint a switch frame on its existing objects.
+#[derive(Clone, Copy)]
+pub struct SwitchVisual {
+    track: *mut c_void,
+    knob: *mut c_void,
+    inset: i32,
+    travel: i32,
+}
+
+impl SwitchVisual {
+    pub unsafe fn draw(self, b: &Backend, fraction: i32) {
+        let fraction = fraction.clamp(0, motion::ONE);
+        if !self.track.is_null() {
+            (b.object_set_bg)(
+                self.track,
+                motion::mix_color(THEME.surface_alt, THEME.accent, fraction),
+            );
+        }
+        if !self.knob.is_null() {
+            let x = self.inset + (self.travel * fraction + motion::ONE / 2) / motion::ONE;
+            (b.object_align)(self.knob, ALIGN_LEFT_MID, x, 0);
+        }
+    }
+}
+
+impl Switch {
+    pub fn visual(&self) -> SwitchVisual {
+        SwitchVisual {
+            track: self.track,
+            knob: self.knob,
+            inset: self.inset,
+            travel: self.travel,
+        }
+    }
 }
 
 pub unsafe fn switch(b: &Backend, parent: *mut c_void, x: i32, y: i32, on: bool) -> Switch {
@@ -1172,8 +1209,9 @@ pub unsafe fn switch(b: &Backend, parent: *mut c_void, x: i32, y: i32, on: bool)
 unsafe fn switch_geometry(b:&Backend,parent:*mut c_void,x:i32,y:i32,on:bool,
     width:i32,height:i32,knob_size:i32,inset:i32)->Switch {
     let track = (b.object_create)(parent);
+    let travel = width - knob_size - 2 * inset;
     if track.is_null() {
-        return Switch { track, knob: track, on,inset };
+        return Switch { track, knob: track, on, inset, travel };
     }
     (b.object_flatten)(track);
     (b.object_set_size)(track, width, height);
@@ -1186,7 +1224,7 @@ unsafe fn switch_geometry(b:&Backend,parent:*mut c_void,x:i32,y:i32,on:bool,
 
     let knob = (b.object_create)(track);
     if knob.is_null() {
-        return Switch { track, knob, on,inset };
+        return Switch { track, knob, on, inset, travel };
     }
     (b.object_flatten)(knob);
     (b.object_set_size)(knob, knob_size, knob_size);
@@ -1197,19 +1235,12 @@ unsafe fn switch_geometry(b:&Backend,parent:*mut c_void,x:i32,y:i32,on:bool,
     (b.object_align)(knob, if on { ALIGN_RIGHT_MID } else { ALIGN_LEFT_MID },
                      if on { -inset } else { inset }, 0);
 
-    Switch { track, knob, on,inset }
+    Switch { track, knob, on, inset, travel }
 }
 
 pub unsafe fn switch_apply(b: &Backend, s: &mut Switch, on: bool) {
     s.on = on;
-    if !s.track.is_null() {
-        (b.object_set_bg)(s.track, if on { THEME.accent } else { THEME.surface_alt });
-    }
-    if !s.knob.is_null() {
-        (b.object_align)(s.knob,
-                         if on { ALIGN_RIGHT_MID } else { ALIGN_LEFT_MID },
-                         if on { -s.inset } else { s.inset }, 0);
-    }
+    s.visual().draw(b, if on { motion::ONE } else { 0 });
 }
 
 // ===========================================================================
