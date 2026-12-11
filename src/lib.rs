@@ -1113,6 +1113,14 @@ pub struct KeyboardIcons {
 pub const KEYBOARD_HIDE: u16 = 133;
 pub const KEYBOARD_LANGUAGE:u16=134;
 
+/// Position an existing panel between the bottom lip and its docked position.
+pub unsafe fn position_keyboard_panel(
+    b: &Backend, panel: *mut c_void, height: i32, fraction: i32,
+) {
+    let visible = (height * fraction.clamp(0, motion::ONE) + motion::ONE / 2) / motion::ONE;
+    (b.object_align)(panel, ALIGN_TOP_LEFT, 0, THEME.screen_h - visible);
+}
+
 /// Independent toggle immediately right of hide. Legend names the destination.
 pub unsafe fn keyboard_language_key(b:&Backend,images:&ImageBackend,keyboard:&KeyboardBackend,parent:*mut c_void,
     chinese:bool,callback:Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
