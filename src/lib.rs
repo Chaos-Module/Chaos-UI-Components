@@ -616,6 +616,31 @@ fn card_line_end(value: &str, font_size: i32,width:i32) -> usize {
     value.len()
 }
 
+/// Fit caller-owned/native labels whose neighbours need explicit reflow.
+/// `wrap_width` can reserve extra glyph margin inside the object's real width.
+pub struct ExistingLabelLayout {
+    pub width:i32,
+    pub wrap_width:i32,
+    pub font_size:i32,
+    pub line_height:i32,
+    pub bottom_padding:i32,
+}
+
+/// Keeps the label's native font, colour, alignment and click handlers.
+/// Text is borrowed for this call only; Backend must copy it synchronously.
+pub unsafe fn fit_existing_label(b:&Backend,object:*mut c_void,text:&[u8],layout:ExistingLabelLayout)->Option<i32> {
+    if object.is_null() || !(64..=4096).contains(&layout.width)
+        || !(64..=layout.width).contains(&layout.wrap_width)
+        || !(1..=64).contains(&layout.font_size) || !(layout.font_size..=128).contains(&layout.line_height)
+        || !(0..=128).contains(&layout.bottom_padding) {return None;}
+    let text=wrap_card_text_width(text,layout.font_size,layout.wrap_width)?;
+    let height=i32::from(text.lines)*layout.line_height+layout.bottom_padding;
+    (b.label_set_text)(object,text.bytes.as_ptr());
+    (b.object_set_size)(object,layout.width,height);
+    (b.object_clear_flag)(object,FLAG_SCROLLABLE);
+    Some(height)
+}
+
 /// For text such as file names and paths whose width is unknown until display.
 /// Returns the card and occupied height so the caller can place the next row.
 pub unsafe fn wrapping_info_card(

@@ -29,6 +29,8 @@ Chaos 原生模块共用的 UI 组件库。卡片、设置行、按钮、开关�
 | `fixed_text_panel` / `action_pair` | NSH终端85:28/45/50/56：324×263输出卡，双列157×74、列间10px、行间7px；原生页宿主负责事件和滚动生命周期 |
 | `Label` | 卡片标题、副标题、时钟 |
 | `header_title_offset` | 自动熄屏秒数44:893，标题中心向右14px，避开返回按钮 |
+| `card_with_background` / `action_card_with_background` | 插件管理二级130:934、131:966、329:45，支持任意0xRRGGBB背景，默认card/action_card保持#262626；蓝色#2478F5和红色#F52427操作卡高106、圆角36、白字32。 |
+| `fit_existing_label` / `ExistingLabelLayout` | 2026-12-12用户系统关于页重叠截图：复用完整UTF-8折行，更新已有标签的明确宽高，目标Adapter负责后续原生字段重排；不创建新UI、不替换原生字体。 |
 | `Card` | 主页 CPU / 内存 / 存储卡片，以及所有 `#262626` 圆角块 |
 | `ActionCard` | Figma主页2:168：324×106、圆角36、#262626；32px白字，距左20px、垂直居中；工具列表间距8px |
 | `SectionHeading` / `ListSpacer` | Figma主页2:230、2:3：分组标题32px、白色、左20px；最后卡片下方留白20px，归滚动列表所有 |
@@ -98,5 +100,3 @@ card_title(&b, c, b"\xE6\x94\xAF\xE6\x8C\x81\xE6\x9C\xBA\xE5\x9E\x8B\0");
 | `numeric_keyboard_panel` | 2026-12-11 用户明确新增纯数字九宫格；复用Figma键盘47px键高、26px字体、2px描边及原始退格图标 | 固定218px面板、三列104px/6px间隔；1–9，下排确定/0/退格。无滚动、语言切换或符号。尺寸组合为本次用户授权的新布局，并非声称原稿已有数字页。 |
 
 2026-12-12 根据用户实测截图调整：NSH输出20px；44:1107单选卡固定236px文字区、为选中圆点留间隔，按换行行数增加高度（至少106px），列表调用radio_card_height并保留10px间隔。此为用户授权的溢出修正。
-
-| `card_with_background` / `action_card_with_background` | 插件管理二级130:934、131:966、329:45，支持任意0xRRGGBB背景，默认card/action_card保持#262626；蓝色#2478F5和红色#F52427操作卡高106、圆角36、白字32。 |
