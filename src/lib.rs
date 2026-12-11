@@ -313,8 +313,19 @@ pub unsafe fn action_card_with_height(
     title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
+    action_card_title(b, parent, y, height, title, on_click).0
+}
+
+unsafe fn action_card_title(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> (*mut c_void, *mut c_void) {
     let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height));
-    if surface.is_null() { return surface; }
+    if surface.is_null() { return (surface, surface); }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     if let Some(callback) = on_click {
         (b.object_add_flag)(surface, FLAG_CLICKABLE);
@@ -326,7 +337,33 @@ pub unsafe fn action_card_with_height(
         (b.object_clear_flag)(text, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
         (b.object_align)(text, ALIGN_LEFT_MID, 20, 0);
     }
-    surface
+    (surface, text)
+}
+
+/// Lay out dynamic one-title rows using the same card padding as InfoCard.
+pub unsafe fn wrapping_action_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> (*mut c_void, i32) {
+    let wrapped = wrap_card_text(title, THEME.font_card);
+    let (title, lines) = match wrapped.as_ref() {
+        Some(text) => (&text.bytes[..], i32::from(text.lines)),
+        None => {
+            let Some(text) = title.strip_suffix(&[0]).and_then(|text| core::str::from_utf8(text).ok())
+                else { return (core::ptr::null_mut(), 0); };
+            (title, card_lines(text, THEME.font_card).count() as i32)
+        }
+    };
+    let text_height = INFO_TITLE_LINE * lines;
+    let height = (text_height + 28).max(106);
+    let (surface, label) = action_card_title(b, parent, y, height, title, on_click);
+    if lines > 1 && !label.is_null() {
+        (b.object_set_size)(label, INFO_CARD_WIDTH, text_height);
+    }
+    (surface, height)
 }
 
 /// Host-owned images remain valid until their containing page tree is deleted.
@@ -614,22 +651,31 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
     let value = core::str::from_utf8(&value[..len]).ok()?;
     let mut text = CardText { bytes: [0; 432], lines: 0 };
     let mut offset = 0;
-    for mut remaining in value.split('\n') {
-        loop {
-            if text.lines != 0 {
-                *text.bytes.get_mut(offset)? = b'\n';
-                offset += 1;
-            }
-            text.lines += 1;
-            let end = card_line_end(remaining, font_size);
-            text.bytes.get_mut(offset..offset + end)?.copy_from_slice(&remaining.as_bytes()[..end]);
-            offset += end;
-            remaining = &remaining[end..];
-            if remaining.is_empty() { break; }
+    for line in card_lines(value, font_size) {
+        if text.lines != 0 {
+            *text.bytes.get_mut(offset)? = b'\n';
+            offset += 1;
         }
+        text.lines += 1;
+        text.bytes.get_mut(offset..offset + line.len())?.copy_from_slice(line.as_bytes());
+        offset += line.len();
     }
     *text.bytes.get_mut(offset)? = 0;
     Some(text)
+}
+
+fn card_lines(value: &str, font_size: i32) -> impl Iterator<Item = &str> {
+    value.split('\n').flat_map(move |line| {
+        let mut rest = Some(line);
+        core::iter::from_fn(move || {
+            let text = rest.take()?;
+            let (line, next) = text.split_at(card_line_end(text, font_size));
+            if !next.is_empty() {
+                rest = Some(next);
+            }
+            Some(line)
+        })
+    })
 }
 
 fn card_line_end(value: &str, font_size: i32) -> usize {
