@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | `motion::Spring` / `motion::Preset` | 主页2:3、开关109:963、中文键盘280:300；2026-12-11批准方案 | 按压80ms、恢复180ms、选择220ms、布局240ms、页面320ms、键盘300ms；位置和速度连续，调用方逐帧推进 |
 | `SwitchVisual::draw` | 开关109:963、插件二级页130:957 | 同一动画进度绘制轨道颜色和滑块位置，保留两端内距；开关状态和调度由调用方持有 |
+| `RadioVisual::draw` | 单选列表44:1208 | 选择标记由中心展开或收拢，卡片位置与点击范围保持稳定 |
 | `motion::mix_color` | 既有主题色及批准的局部颜色过渡 | RGB通道插值，边界钳制，最终值精确 |
 
 依据 [Apple Motion](https://developer.apple.com/design/human-interface-guidelines/motion)

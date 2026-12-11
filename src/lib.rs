@@ -86,6 +86,8 @@ pub const ALIGN_LEFT_MID: u32 = 7;
 pub const ALIGN_CENTER: u32 = 9;
 pub const ALIGN_RIGHT_MID: u32 = 8;
 
+pub const FLAG_HIDDEN: u32 = 1;
+
 pub const FLAG_CLICKABLE: u32 = 0x0002;
 pub const FLAG_SCROLLABLE: u32 = 0x0010;
 pub const FLAG_EVENT_BUBBLE: u32 = 0x4000;
@@ -433,6 +435,60 @@ pub unsafe fn radio_card(
         (b.object_align)(dot, ALIGN_CENTER, 0, 0);
     }
     surface
+}
+
+/// Retained selection mark for callers that animate a single-choice list.
+/// The row's click target stays stable as the decorative circles change.
+#[derive(Clone, Copy)]
+pub struct RadioVisual {
+    pub ring: *mut c_void,
+    dot: *mut c_void,
+}
+
+impl RadioVisual {
+    pub unsafe fn draw(self, b: &Backend, fraction: i32) {
+        if self.ring.is_null() { return; }
+        let fraction = fraction.clamp(0, motion::ONE);
+        if fraction == 0 {
+            (b.object_add_flag)(self.ring, FLAG_HIDDEN);
+            return;
+        }
+        (b.object_clear_flag)(self.ring, FLAG_HIDDEN);
+        let ring_size = ((36 * fraction + motion::ONE / 2) / motion::ONE).max(1);
+        (b.object_set_size)(self.ring, ring_size, ring_size);
+        (b.object_set_radius)(self.ring, ring_size / 2);
+        // The right margin moves with the size to preserve the final center.
+        (b.object_align)(self.ring, ALIGN_RIGHT_MID, -20 - (36 - ring_size) / 2, 0);
+        if !self.dot.is_null() {
+            let dot_size = ((24 * fraction + motion::ONE / 2) / motion::ONE).max(1);
+            (b.object_set_size)(self.dot, dot_size, dot_size);
+            (b.object_set_radius)(self.dot, dot_size / 2);
+        }
+    }
+}
+
+pub unsafe fn retained_radio_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    checked: bool,
+    on_click: unsafe extern "C" fn(*mut c_void),
+) -> RadioVisual {
+    let surface = action_card(b, parent, y, title, Some(on_click));
+    let mut visual = RadioVisual { ring: core::ptr::null_mut(), dot: core::ptr::null_mut() };
+    if surface.is_null() { return visual; }
+    visual.ring = (b.object_create)(surface);
+    if !visual.ring.is_null() {
+        style_radio_circle(b, visual.ring, 36, THEME.accent);
+        visual.dot = (b.object_create)(visual.ring);
+        if !visual.dot.is_null() {
+            style_radio_circle(b, visual.dot, 24, THEME.text);
+            (b.object_align)(visual.dot, ALIGN_CENTER, 0, 0);
+        }
+        visual.draw(b, if checked { motion::ONE } else { 0 });
+    }
+    visual
 }
 
 unsafe fn style_radio_circle(b: &Backend, object: *mut c_void, diameter: i32, color: u32) {
