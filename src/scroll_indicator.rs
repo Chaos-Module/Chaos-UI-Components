@@ -5,10 +5,11 @@ use core::ffi::c_void;
 use crate::{Backend, ALIGN_TOP_LEFT, FLAG_CLICKABLE, FLAG_EVENT_BUBBLE, FLAG_HIDDEN,
     FLAG_SCROLLABLE, THEME};
 
-const WIDTH: i32 = 11;
+const WIDTH: i32 = 14;
 const INSET: i32 = 2;
-const MIN_THUMB: i32 = 15;
-const MAX_TRACK: i32 = 136;
+const MIN_THUMB: i32 = 14;
+const MAX_THUMB: i32 = 30;
+const MAX_TRACK: i32 = 86;
 
 #[derive(Clone, Copy)]
 pub struct ScrollIndicator {
@@ -21,10 +22,10 @@ impl ScrollIndicator {
         let track = (b.object_create)(parent);
         if track.is_null() { return None; }
         (b.object_add_flag)(track, FLAG_HIDDEN | floating);
-        style(b, track, THEME.surface_alt, 6);
+        style(b, track, THEME.surface_alt, WIDTH / 2);
         let thumb = (b.object_create)(track);
         if thumb.is_null() { return None; }
-        style(b, thumb, THEME.text, 4);
+        style(b, thumb, THEME.text, (WIDTH - INSET * 2) / 2);
         Some(Self { track, thumb })
     }
 
@@ -35,7 +36,8 @@ impl ScrollIndicator {
             return false;
         };
         (b.object_set_size)(self.track, WIDTH, track);
-        (b.object_align)(self.track, ALIGN_TOP_LEFT, THEME.screen_w - WIDTH - 4, (viewport - track) / 2);
+        let y_on_screen = ((viewport - track - THEME.header_h) / 2).max(0);
+        (b.object_align)(self.track, ALIGN_TOP_LEFT, THEME.screen_w - WIDTH - 7, y_on_screen);
         (b.object_set_size)(self.thumb, WIDTH - INSET * 2, height);
         (b.object_align)(self.thumb, ALIGN_TOP_LEFT, INSET, y);
         true
@@ -67,7 +69,7 @@ fn geometry(viewport: i32, position: i32, remaining: i32) -> Option<(i32, i32, i
     let track = (viewport - 24).min(MAX_TRACK);
     let span = track - INSET * 2;
     if extent <= 0 || span <= MIN_THUMB { return None; }
-    let normal = span * viewport / (viewport + extent);
+    let normal = MIN_THUMB + (MAX_THUMB - MIN_THUMB) * viewport / (viewport + extent);
     let clamped = position.clamp(0, extent);
     let over = position.saturating_sub(clamped).saturating_abs() / 2;
     let height = normal.saturating_sub(over).clamp(MIN_THUMB, span - 1);
@@ -83,15 +85,16 @@ mod tests {
     fn thumb_tracks_the_range_with_an_inset() {
         assert_eq!(geometry(400, 0, -20), None);
         assert_eq!(geometry(400, 11, -11), None);
-        assert_eq!(geometry(400, 0, 400), Some((136, 2, 66)));
-        assert_eq!(geometry(400, 200, 200), Some((136, 35, 66)));
-        assert_eq!(geometry(400, 400, 0), Some((136, 68, 66)));
+        assert_eq!(geometry(400, 0, 400), Some((86, 2, 22)));
+        assert_eq!(geometry(400, 200, 200), Some((86, 32, 22)));
+        assert_eq!(geometry(400, 400, 0), Some((86, 62, 22)));
+        assert_eq!(geometry(400, 0, 35), Some((86, 2, 28)));
     }
 
     #[test]
     fn overscroll_shortens_the_thumb_and_keeps_it_at_the_edge() {
-        assert_eq!(geometry(400, -24, 424), Some((136, 2, 54)));
-        assert_eq!(geometry(400, 424, -24), Some((136, 80, 54)));
-        assert_eq!(geometry(400, 450, 20_000), Some((136, 4, MIN_THUMB)));
+        assert_eq!(geometry(400, -24, 424), Some((86, 2, MIN_THUMB)));
+        assert_eq!(geometry(400, 424, -24), Some((86, 70, MIN_THUMB)));
+        assert_eq!(geometry(400, 450, 20_000), Some((86, 3, MIN_THUMB)));
     }
 }
