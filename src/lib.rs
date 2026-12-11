@@ -1079,6 +1079,7 @@ pub struct KeyboardBackend {
     pub horizontal_scroll: unsafe extern "C" fn(*mut c_void),
     pub get_x:unsafe extern "C" fn(*mut c_void)->i32,
     pub set_x:unsafe extern "C" fn(*mut c_void,i32),
+    pub key_feedback: unsafe fn(key: *mut c_void, fill: *mut c_void),
 }
 /// Page-owned viewport snapshot. Capture before deleting the old objects;
 /// restoring uses the backend's bounded absolute scroll with animation off.
@@ -1113,9 +1114,9 @@ pub const KEYBOARD_HIDE: u16 = 133;
 pub const KEYBOARD_LANGUAGE:u16=134;
 
 /// Independent toggle immediately right of hide. Legend names the destination.
-pub unsafe fn keyboard_language_key(b:&Backend,images:&ImageBackend,parent:*mut c_void,
+pub unsafe fn keyboard_language_key(b:&Backend,images:&ImageBackend,keyboard:&KeyboardBackend,parent:*mut c_void,
     chinese:bool,callback:Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
-    keyboard_keycap(b,images,parent,57,6,47,if chinese {b"EN\0"}else{"中\0".as_bytes()},
+    keyboard_keycap(b,images,keyboard,parent,57,6,47,if chinese {b"EN\0"}else{"中\0".as_bytes()},
         core::ptr::null(),callback)
 }
 
@@ -1182,7 +1183,7 @@ mod input_preview_tests {
 
 /// Rounded key with a 2px native-pixel approximation of the 1.5px Figma border.
 /// The inner surface and label cannot steal clicks or scroll gestures.
-pub unsafe fn keyboard_keycap(b:&Backend, images:&ImageBackend, parent:*mut c_void,
+pub unsafe fn keyboard_keycap(b:&Backend, images:&ImageBackend, keyboard:&KeyboardBackend, parent:*mut c_void,
     x:i32,y:i32,w:i32,text:&[u8],icon:*const c_void,
     callback:Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
     let outer=(b.object_create)(parent);
@@ -1199,6 +1200,9 @@ pub unsafe fn keyboard_keycap(b:&Backend, images:&ImageBackend, parent:*mut c_vo
         (b.object_align)(inner,ALIGN_CENTER,0,0);(b.object_set_bg)(inner,THEME.surface);
         (b.object_set_radius)(inner,22);
         (b.object_clear_flag)(inner,FLAG_CLICKABLE|FLAG_SCROLLABLE);
+        if callback.is_some() {
+            (keyboard.key_feedback)(outer, inner);
+        }
     }
     if icon.is_null() {
         let legend=label(b,outer,LabelSpec {text,size:26,..Default::default()});
@@ -1221,7 +1225,7 @@ pub unsafe fn keyboard_panel(b:&Backend,images:&ImageBackend,scroll:&KeyboardBac
 /// User-requested pure numeric grid. Uses the same key primitive as the text
 /// keyboard; the page owns all input, callbacks and the returned object tree.
 pub const NUMERIC_KEYBOARD_HEIGHT:i32=218;
-pub unsafe fn numeric_keyboard_panel(b:&Backend,images:&ImageBackend,
+pub unsafe fn numeric_keyboard_panel(b:&Backend,images:&ImageBackend,keyboard:&KeyboardBackend,
     parent:*mut c_void,y:i32,backspace:*const c_void,
     mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
     let root=(b.object_create)(parent);
@@ -1234,7 +1238,7 @@ pub unsafe fn numeric_keyboard_panel(b:&Backend,images:&ImageBackend,
             else { [KEYBOARD_HIDE,b'0' as u16,KEYBOARD_BACKSPACE][index-9] };
         let digit=[key as u8,0];
         let text=if key==KEYBOARD_HIDE {"确定\0".as_bytes()}else{&digit};
-        keyboard_keycap(b,images,root,6+(index%3) as i32*110,6+(index/3) as i32*53,
+        keyboard_keycap(b,images,keyboard,root,6+(index%3) as i32*110,6+(index/3) as i32*53,
             104,text,if key==KEYBOARD_BACKSPACE {backspace}else{core::ptr::null()},callback(key));
     }
     root
@@ -1249,19 +1253,19 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
     (b.object_flatten)(root);(b.object_set_size)(root,336,196);
     (b.object_align)(root,ALIGN_TOP_LEFT,0,y);(b.object_set_bg)(root,THEME.bg);
     (b.object_set_radius)(root,13);(b.object_clear_flag)(root,FLAG_SCROLLABLE|FLAG_CLICKABLE);
-    keyboard_keycap(b,images,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
-    keyboard_language_key(b,images,root,layout==KeyLayout::Chinese,callback(KEYBOARD_LANGUAGE));
+    keyboard_keycap(b,images,scroll,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
+    keyboard_language_key(b,images,scroll,root,layout==KeyLayout::Chinese,callback(KEYBOARD_LANGUAGE));
     if layout==KeyLayout::Chinese {
-        keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+        keyboard_keycap(b,images,scroll,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
         state.candidate_view=keyboard_candidate_strip(b,images,scroll,root,candidates,&mut callback);
         if !state.candidate_view.is_null() {(scroll.set_x)(state.candidate_view,state.candidates);}
     } else if layout==KeyLayout::Symbols {
-        keyboard_keycap(b,images,root,108,6,171,b"",icons.english,callback(KEYBOARD_MODE));
-        keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+        keyboard_keycap(b,images,scroll,root,108,6,171,b"",icons.english,callback(KEYBOARD_MODE));
+        keyboard_keycap(b,images,scroll,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
     } else {
-        keyboard_keycap(b,images,root,108,6,83,b"",if layout==KeyLayout::Upper {icons.caps}else{icons.shift},callback(KEYBOARD_SHIFT));
-        keyboard_keycap(b,images,root,195,6,84,b"123\0",core::ptr::null(),callback(KEYBOARD_MODE));
-        keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+        keyboard_keycap(b,images,scroll,root,108,6,83,b"",if layout==KeyLayout::Upper {icons.caps}else{icons.shift},callback(KEYBOARD_SHIFT));
+        keyboard_keycap(b,images,scroll,root,195,6,84,b"123\0",core::ptr::null(),callback(KEYBOARD_MODE));
+        keyboard_keycap(b,images,scroll,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
     }
     let viewport=(b.object_create)(root);
     if viewport.is_null() {return root;}
@@ -1280,7 +1284,7 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
         for (column,key) in keys.chars().enumerate() {
             let x=((row as i32*1005/40)+(column as i32*201+2)/4) as i32;
             let mut text=[0u8;5];key.encode_utf8(&mut text);
-            keyboard_keycap(b,images,area,x,row as i32*43,47,&text,
+            keyboard_keycap(b,images,scroll,area,x,row as i32*43,47,&text,
                 if key==' ' {icons.space}else{core::ptr::null()},callback(key as u16));
         }
     }
@@ -1293,7 +1297,7 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
 pub unsafe fn keyboard_candidate_strip(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
     parent:*mut c_void,candidates:&[&[u8]],
     mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
-    let capsule=keyboard_keycap(b,images,parent,108,6,171,b"\0",core::ptr::null(),None);
+    let capsule=keyboard_keycap(b,images,scroll,parent,108,6,171,b"\0",core::ptr::null(),None);
     if capsule.is_null() {return capsule;}
     let viewport=(b.object_create)(capsule);
     if viewport.is_null() {return viewport;}
@@ -1321,6 +1325,7 @@ pub unsafe fn keyboard_candidate_strip(b:&Backend,images:&ImageBackend,scroll:&K
         (b.object_clear_flag)(item,FLAG_SCROLLABLE|FLAG_EVENT_BUBBLE);
         if let Some(cb)=callback(KEYBOARD_CANDIDATE_BASE+index as u16) {
             (b.object_add_flag)(item,FLAG_CLICKABLE);(b.object_on_click)(item,cb);
+            (scroll.key_feedback)(item, core::ptr::null_mut());
         } else {(b.object_clear_flag)(item,FLAG_CLICKABLE);}
         let legend=label(b,item,LabelSpec {text,size:26,..Default::default()});
         if !legend.is_null() {(b.object_align)(legend,ALIGN_CENTER,0,0);}
