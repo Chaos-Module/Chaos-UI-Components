@@ -98,3 +98,5 @@ card_title(&b, c, b"\xE6\x94\xAF\xE6\x8C\x81\xE6\x9C\xBA\xE5\x9E\x8B\0");
 | `numeric_keyboard_panel` | 2026-12-11 用户明确新增纯数字九宫格；复用Figma键盘47px键高、26px字体、2px描边及原始退格图标 | 固定218px面板、三列104px/6px间隔；1–9，下排确定/0/退格。无滚动、语言切换或符号。尺寸组合为本次用户授权的新布局，并非声称原稿已有数字页。 |
 
 2026-12-12 根据用户实测截图调整：NSH输出20px；44:1107单选卡固定236px文字区、为选中圆点留间隔，按换行行数增加高度（至少106px），列表调用radio_card_height并保留10px间隔。此为用户授权的溢出修正。
+
+| `card_with_background` / `action_card_with_background` | 插件管理二级130:934、131:966、329:45，支持任意0xRRGGBB背景，默认card/action_card保持#262626；蓝色#2478F5和红色#F52427操作卡高106、圆角36、白字32。 |

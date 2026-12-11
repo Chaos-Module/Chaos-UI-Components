@@ -189,9 +189,14 @@ impl CardSpec {
     }
 }
 
-/// A flat rounded card. The design has exactly one surface colour, so there is
-/// no elevation or border to model.
+/// Flat rounded card with the default neutral surface.
 pub unsafe fn card(b: &Backend, parent: *mut c_void, spec: CardSpec) -> *mut c_void {
+    card_with_background(b,parent,spec,THEME.surface)
+}
+
+/// Opaque 0xRRGGBB background; e.g. accent 0x2478F5 or danger 0xF52427.
+/// Geometry and ownership match `card`; no firmware styling leaks to callers.
+pub unsafe fn card_with_background(b:&Backend,parent:*mut c_void,spec:CardSpec,background:u32)->*mut c_void {
     let c = (b.object_create)(parent);
     if c.is_null() {
         return c;
@@ -199,7 +204,7 @@ pub unsafe fn card(b: &Backend, parent: *mut c_void, spec: CardSpec) -> *mut c_v
     (b.object_flatten)(c);
     (b.object_set_size)(c, spec.w, spec.h);
     (b.object_set_radius)(c, THEME.card_radius);
-    (b.object_set_bg)(c, THEME.surface);
+    (b.object_set_bg)(c, background&0xFFFFFF);
     (b.object_clear_flag)(c, FLAG_SCROLLABLE);
     (b.object_align)(c, ALIGN_TOP_LEFT, spec.x, spec.y);
     c
@@ -293,7 +298,15 @@ pub unsafe fn action_card_with_height(
     title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
-    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height));
+    action_card_with_background(b,parent,y,height,title,THEME.surface,on_click)
+}
+
+/// Figma 130:934 / 131:966 / 329:45: configurable action-card background.
+pub unsafe fn action_card_with_background(
+    b:&Backend,parent:*mut c_void,y:i32,height:i32,title:&[u8],background:u32,
+    on_click:Option<unsafe extern "C" fn(*mut c_void)>,
+)->*mut c_void {
+    let surface = card_with_background(b, parent, CardSpec::at(THEME.card_x, y, height),background);
     if surface.is_null() { return surface; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     if let Some(callback) = on_click {
