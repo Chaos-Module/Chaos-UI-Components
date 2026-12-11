@@ -234,6 +234,29 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
     })
 }
 
+/// New About page brand card. The logo is placed in the lower-right corner,
+/// leaving the product name and version readable on the left.
+pub unsafe fn about_brand_card(
+    b: &Backend,
+    images: &ImageBackend,
+    parent: *mut c_void,
+    y: i32,
+    logo: *const c_void,
+    product: &[u8],
+    version: &[u8],
+) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(6, y, 221));
+    if surface.is_null() { return surface; }
+    label(b, surface, LabelSpec { text: product, size: 36, color: THEME.text, x: 20, y: 24, centered: false });
+    label(b, surface, LabelSpec { text: version, size: 32, color: THEME.text_dim, x: 20, y: 78, centered: false });
+    let image = (images.create)(surface, logo);
+    if !image.is_null() {
+        (b.object_set_size)(image, 96, 96);
+        (b.object_align)(image, ALIGN_TOP_LEFT, 208, 109);
+    }
+    surface
+}
+
 // ===========================================================================
 // Button
 // ===========================================================================
@@ -903,6 +926,8 @@ pub const KEYBOARD_MODE: u16 = 129;
 pub const KEYBOARD_BACKSPACE: u16 = 130;
 pub const KEYBOARD_CLEAR: u16 = 131;
 pub const KEYBOARD_SUBMIT: u16 = 132;
+/// Finish the current input session from the small Enter key beside Space.
+pub const KEYBOARD_ENTER: u16 = 135;
 
 /// Draw an input grid. Key callbacks are supplied by the page owner.
 /// The grid returns its content height and retains no input state.
@@ -1183,6 +1208,12 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
                 if key==' ' {icons.space}else{core::ptr::null()},callback(key as u16));
         }
     }
+    // Space remains the final character key. Enter is a separate small key
+    // immediately to its right so every text layout shares the same submit affordance.
+    let enter_x=if layout==KeyLayout::Symbols {804}else{452};
+    keyboard_keycap(b,images,area,enter_x,86,47,"↵\0".as_bytes(),core::ptr::null(),callback(KEYBOARD_ENTER));
+    let area_width=if layout==KeyLayout::Symbols {900}else{500};
+    (b.object_set_size)(area,area_width,133);
     (scroll.set_x)(viewport,state.keys[state.layout]);
     root
 }
