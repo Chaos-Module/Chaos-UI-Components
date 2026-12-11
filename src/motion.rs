@@ -139,7 +139,11 @@ impl Spring {
                 .clamp(i32::MIN as i64, i32::MAX as i64);
             self.velocity = ((self.velocity - milliseconds(((self.omega * coefficient) >> 15) * dt))
                 * decay) >> 15;
-            if (self.value - self.target).abs() < 8 && self.velocity.abs() < 32 {
+            // Quantized substeps can rest within a fraction of a pixel. These
+            // thresholds are below 1/1000 position unit and 1/64 unit/second.
+            if (self.value - self.target).abs() < (ONE / 1_024) as i64
+                && self.velocity.abs() < (ONE / 64) as i64
+            {
                 self.finish();
             }
         }
