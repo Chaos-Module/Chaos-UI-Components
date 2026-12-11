@@ -36,6 +36,30 @@ pub enum Mode {
 /// Q15 units. ONE represents 1.0 or one pixel, depending on the property.
 pub const ONE: i32 = 1 << 15;
 
+// Exact signed division by 1000 using Cortex-M33's 32-bit divide. Large values
+// use a bounded remainder loop; ordinary normalized UI motion takes the fast
+// path. This keeps the native object independent of __aeabi_ldivmod.
+fn milliseconds(value: i64) -> i64 {
+    let magnitude = value.unsigned_abs();
+    let high = (magnitude >> 32) as u32;
+    let low = magnitude as u32;
+    let mut remainder = high % 1_000;
+    let mut quotient = 0_u32;
+    if high == 0 {
+        quotient = low / 1_000;
+    } else {
+        for bit in (0..32).rev() {
+            remainder = (remainder << 1) | ((low >> bit) & 1);
+            if remainder >= 1_000 {
+                remainder -= 1_000;
+                quotient |= 1 << bit;
+            }
+        }
+    }
+    let result = (((high / 1_000) as u64) << 32 | quotient as u64) as i64;
+    if value < 0 { -result } else { result }
+}
+
 /// A critically damped spring. Position and velocity use Q15 fixed point,
 /// with velocity measured per second. Device code needs no floating runtime.
 /// Retargeting preserves both position and velocity, including during a reversal.
@@ -103,18 +127,18 @@ impl Spring {
             let step = remaining.min(4);
             remaining -= step;
             let dt = step as i64;
-            let x = self.omega * dt / 1_000;
-            let x2 = x * x / ONE as i64;
-            let denominator = ONE as i64 + x + x2 / 2
-                + x2 * x / (6 * ONE as i64) + x2 * x2 / (24 * ONE as i64);
+            let x = self.omega as i32 * step as i32 / 1_000;
+            let x2 = x * x / ONE;
+            let denominator = ONE + x + x2 / 2
+                + x2 * x / (6 * ONE) + x2 * x2 / (24 * ONE);
             // ONE squared fits i32, so Cortex-M33 uses its native division.
-            let decay = ((ONE * ONE) / denominator as i32) as i64;
+            let decay = ((ONE * ONE) / denominator) as i64;
             let displacement = self.value - self.target;
-            let coefficient = self.velocity + self.omega * displacement / ONE as i64;
-            self.value = (self.target + (displacement + coefficient * dt / 1_000) * decay / ONE as i64)
+            let coefficient = self.velocity + ((self.omega * displacement) >> 15);
+            self.value = (self.target + (((displacement + milliseconds(coefficient * dt)) * decay) >> 15))
                 .clamp(i32::MIN as i64, i32::MAX as i64);
-            self.velocity = (self.velocity - self.omega * coefficient / ONE as i64 * dt / 1_000)
-                * decay / ONE as i64;
+            self.velocity = ((self.velocity - milliseconds(((self.omega * coefficient) >> 15) * dt))
+                * decay) >> 15;
             if (self.value - self.target).abs() < 8 && self.velocity.abs() < 32 {
                 self.finish();
             }
@@ -304,6 +328,15 @@ mod tests {
         assert_eq!(mix_color(0, 0xffffff, ONE / 2), 0x808080);
         assert_eq!(mix_color(0x2478f5, 0x262626, ONE * 2), 0x262626);
         assert_eq!(mix_color(0x2478f5, 0x262626, -ONE), 0x2478f5);
+    }
+
+    #[test]
+    fn millisecond_conversion_matches_signed_division_at_word_boundaries() {
+        for value in [i64::MIN, -i64::MAX, -(u32::MAX as i64), -1_001, -1, 0,
+            1, 999, 1_000, 1_001, u32::MAX as i64, u32::MAX as i64 + 1, i64::MAX]
+        {
+            assert_eq!(milliseconds(value), value / 1_000);
+        }
     }
 
     fn key(generation: u32, object: usize) -> Key {
