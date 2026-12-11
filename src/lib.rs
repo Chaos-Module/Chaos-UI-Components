@@ -281,11 +281,41 @@ pub unsafe fn page_scrim(b: &Backend, parent: *mut c_void) -> *mut c_void {
     overlay
 }
 
-/// Exchange the front surface near the peak of the scrim. Forward and back
-/// traverse the same path in opposite directions, including interruption.
-pub struct PageHandoff {
-    pub upper_visible: bool,
+/// Reveal a foreground viewport above a retained page. The live text stays
+/// at its native size and uses the viewport's clipping during the motion.
+pub struct PageReveal {
     pub opacity: u8,
+    pub foreground_visible: bool,
+    top: i32,
+    inset: i32,
+    height: i32,
+    offset: i32,
+}
+
+impl PageReveal {
+    pub fn at(fraction: i32, origin_y: i32) -> Self {
+        let t = fraction.clamp(0, motion::ONE);
+        let remaining = motion::ONE - t;
+        let origin = origin_y.clamp(0, THEME.screen_h);
+        Self {
+            opacity: (82 * t / motion::ONE) as u8,
+            foreground_visible: t > 0,
+            top: origin * remaining / motion::ONE,
+            inset: 18 * remaining / motion::ONE,
+            height: (THEME.screen_h * t / motion::ONE).max(1),
+            offset: 18 * remaining / motion::ONE,
+        }
+    }
+
+    pub unsafe fn draw(&self, b: &Backend, viewport: *mut c_void, page: *mut c_void) {
+        (b.object_set_size)(viewport, THEME.screen_w - self.inset * 2, self.height);
+        (b.object_align)(viewport, ALIGN_TOP_LEFT, self.inset, self.top);
+        (b.object_align)(page, ALIGN_TOP_LEFT, -self.inset, self.offset - self.top);
+    }
+}
+
+/// Small vertical displacement for a page or its scrolling body.
+pub struct PageHandoff {
     offset_y: i32,
 }
 
@@ -293,12 +323,8 @@ impl PageHandoff {
     pub fn at(fraction: i32) -> Self {
         let t = fraction.clamp(0, motion::ONE);
         let edge = t.min(motion::ONE - t) * 2;
-        let smooth = (edge * edge / motion::ONE) * (3 * motion::ONE - 2 * edge) / motion::ONE;
-        let upper_visible = t >= motion::ONE / 2;
-        let travel = if upper_visible { 24 } else { -14 };
+        let travel = if t >= motion::ONE / 2 { 24 } else { -14 };
         Self {
-            upper_visible,
-            opacity: ((224 * smooth + motion::ONE / 2) / motion::ONE) as u8,
             offset_y: (travel * edge + motion::ONE / 2).div_euclid(motion::ONE),
         }
     }
@@ -512,11 +538,20 @@ pub unsafe fn radio_card(
     checked: bool,
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
+    radio_card_parts(b, parent, y, title, checked, on_click).0
+}
+
+/// Give a host the row and optional mark so it can animate the same design.
+pub unsafe fn radio_card_parts(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    checked: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> (*mut c_void, Option<RadioVisual>) {
     let surface = action_card(b, parent, y, title, on_click);
-    if checked {
-        radio_mark(b, surface);
-    }
-    surface
+    (surface, checked.then(|| radio_mark(b, surface)))
 }
 
 /// Retained selection mark for callers that animate a single-choice list.
