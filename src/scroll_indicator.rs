@@ -60,16 +60,19 @@ unsafe fn style(b: &Backend, object: *mut c_void, color: u32, radius: i32) {
 }
 
 fn geometry(viewport: i32, position: i32, remaining: i32) -> Option<(i32, i32, i32)> {
-    let extent = position.saturating_add(remaining);
-    let track = viewport.saturating_sub(24).min(MAX_TRACK);
+    // A larger extent has subpixel resolution in this track. Bound the
+    // products so a firmware build can use the CPU's 32-bit divide directly.
+    let extent = position.saturating_add(remaining).min(i32::MAX / MAX_TRACK);
+    let viewport = viewport.clamp(0, THEME.screen_h);
+    let track = (viewport - 24).min(MAX_TRACK);
     let span = track - INSET * 2;
     if extent <= 0 || span <= MIN_THUMB { return None; }
-    let normal = (i64::from(span) * i64::from(viewport) / (i64::from(viewport) + i64::from(extent))) as i32;
+    let normal = span * viewport / (viewport + extent);
     let clamped = position.clamp(0, extent);
-    let over = position.abs_diff(clamped) / 2;
-    let height = normal.saturating_sub(over as i32).clamp(MIN_THUMB, span - 1);
-    let y = i64::from(clamped) * i64::from(span - height) / i64::from(extent);
-    Some((track, INSET + y as i32, height))
+    let over = position.saturating_sub(clamped).saturating_abs() / 2;
+    let height = normal.saturating_sub(over).clamp(MIN_THUMB, span - 1);
+    let y = clamped * (span - height) / extent;
+    Some((track, INSET + y, height))
 }
 
 #[cfg(test)]
