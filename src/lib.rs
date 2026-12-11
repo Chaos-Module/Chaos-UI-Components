@@ -703,6 +703,64 @@ pub unsafe fn retained_info_card(
     Some(RetainedInfoCard { info, title_lines: title.lines, value_lines: value.lines })
 }
 
+/// The visible card rectangle, relative to the scrolling content viewport.
+#[derive(Clone, Copy)]
+pub struct CardAnchor {
+    pub y: i32,
+    pub height: i32,
+}
+
+impl CardAnchor {
+    pub fn title_visible(self) -> bool {
+        // The title must have physical pixels on screen for a matched route.
+        let title_top = self.y.saturating_add(14);
+        title_top >= 0 && title_top.saturating_add(INFO_TITLE_LINE) <= THEME.screen_h - THEME.header_h
+    }
+}
+
+/// Noninteractive shared card and scrim, clipped below the fixed header.
+/// The owner supplies the transition lifetime and the destination page.
+pub struct CardTransition {
+    pub overlay: *mut c_void,
+    pub card: *mut c_void,
+}
+
+impl CardTransition {
+    pub unsafe fn create(
+        b: &Backend,
+        parent: *mut c_void,
+        title: &[u8],
+        value: &[u8],
+    ) -> Self {
+        let overlay = page_content(b, parent);
+        if !overlay.is_null() {
+            (b.object_clear_flag)(overlay, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
+        }
+        let card = if overlay.is_null() {
+            overlay
+        } else {
+            wrapping_info_card(b, overlay, InfoCardSpec { y: 0, title, value }, None)
+                .map_or(core::ptr::null_mut(), |(card, _)| card.surface)
+        };
+        Self { overlay, card }
+    }
+
+    /// Draw geometry and return the scrim opacity for the current frame.
+    /// Both endpoints match the actual card layout. The small expansion in
+    /// between gives the moving card room away from its neighboring rows.
+    pub unsafe fn draw(&self, b: &Backend, from: CardAnchor, to: CardAnchor, fraction: i32) -> u8 {
+        let t = fraction.clamp(0, motion::ONE);
+        let arc = 4 * (t * (motion::ONE - t) / motion::ONE);
+        let grow = (5 * arc + motion::ONE / 2) / motion::ONE;
+        let y = from.y + ((to.y - from.y) * t + motion::ONE / 2).div_euclid(motion::ONE);
+        let height = from.height
+            + ((to.height - from.height) * t + motion::ONE / 2).div_euclid(motion::ONE);
+        (b.object_set_size)(self.card, THEME.card_w + 2 * grow, height + 2 * grow);
+        (b.object_align)(self.card, ALIGN_TOP_LEFT, THEME.card_x - grow, y - grow);
+        ((230 * arc + motion::ONE / 2) / motion::ONE) as u8
+    }
+}
+
 pub unsafe fn info_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>) -> InfoCard {
     info_card_lines(b,parent,spec,1)
 }

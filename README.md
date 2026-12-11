@@ -18,6 +18,7 @@
 | `SwitchVisual::draw` | 开关109:963、插件二级页130:957 | 同一动画进度绘制轨道颜色和滑块位置，保留两端内距；开关状态和调度由调用方持有 |
 | `RadioVisual::draw` | 单选列表44:1208 | 选择标记由中心展开或收拢，卡片位置与点击范围保持稳定 |
 | `page_slide_x` / `RetainedInfoCard` | 主页2:3、工具列表7:673、删除确认40:423 | 页面沿横向滑入，归位后沿用原布局。列表可在原卡片上更新换行文字与高度 |
+| `CardTransition` | 工具列表7:673、模块详情130:957 | 原生信息卡连接列表与详情，标题区保持固定；宿主提供滚动坐标、遮罩透明度和动画进度 |
 | `motion::mix_color` | 既有主题色及批准的局部颜色过渡 | RGB通道插值，边界钳制，最终值精确 |
 
 依据 [Apple Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
