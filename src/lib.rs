@@ -306,6 +306,10 @@ impl PageHandoff {
     pub unsafe fn draw(&self, b: &Backend, surface: *mut c_void) {
         (b.object_align)(surface, ALIGN_TOP_LEFT, 0, self.offset_y);
     }
+
+    pub unsafe fn draw_content(&self, b: &Backend, content: *mut c_void) {
+        (b.object_align)(content, ALIGN_TOP_LEFT, 0, THEME.header_h + self.offset_y);
+    }
 }
 
 /// Paint a horizontal transition on a screen's full-page surface. Position
