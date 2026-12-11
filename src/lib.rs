@@ -1443,3 +1443,25 @@ pub unsafe fn row(
     (b.object_on_click)(bg, on_click);
     Row { bg, label: l, switch: sw }
 }
+
+/// Fixed-height output viewport from Figma NSH 85:45. Paging/history belongs
+/// to the caller; child text is clipped inside the rounded surface.
+pub unsafe fn fixed_text_panel(b:&Backend,parent:*mut c_void,y:i32,height:i32,text:&[u8])->*mut c_void {
+    let panel=card(b,parent,CardSpec::at(6,y,height));
+    if panel.is_null() {return panel;}
+    let viewport=(b.object_create)(panel);
+    if viewport.is_null() {return panel;}
+    (b.object_flatten)(viewport);(b.object_set_bg)(viewport,THEME.surface);
+    (b.object_set_size)(viewport,284,height-28);
+    (b.object_align)(viewport,ALIGN_TOP_LEFT,20,14);
+    (b.object_clear_flag)(viewport,FLAG_SCROLLABLE|FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
+    let value=label(b,viewport,LabelSpec {text,size:20,x:0,y:0,..Default::default()});
+    if !value.is_null() {(b.object_set_size)(value,284,height-28);}
+    panel
+}
+/// Two independently clickable, centered pill buttons (Figma85:50/56).
+pub unsafe fn action_pair(b:&Backend,parent:*mut c_void,y:i32,left:&[u8],right:&[u8],
+    on_left:Option<unsafe extern "C" fn(*mut c_void)>,on_right:Option<unsafe extern "C" fn(*mut c_void)>)->[Button;2] {
+    [button_with_font(b,parent,ButtonSpec {x:6,y,w:157,h:74,kind:ButtonKind::Secondary,text:left},32,on_left),
+     button_with_font(b,parent,ButtonSpec {x:173,y,w:157,h:74,kind:ButtonKind::Secondary,text:right},32,on_right)]
+}
