@@ -281,6 +281,29 @@ pub unsafe fn page_scrim(b: &Backend, parent: *mut c_void) -> *mut c_void {
     overlay
 }
 
+/// Positions and shading for the two live layers of a navigation stack.
+/// The foreground travels one viewport; the background recedes a third.
+pub struct PagePush {
+    pub background_x: i32,
+    pub foreground_x: i32,
+    pub shade: u8,
+}
+
+impl PagePush {
+    pub fn at(fraction: i32) -> Self {
+        let t = fraction.clamp(0, motion::ONE);
+        Self {
+            background_x: -(THEME.screen_w / 3 * t + motion::ONE / 2) / motion::ONE,
+            foreground_x: (THEME.screen_w * (motion::ONE - t) + motion::ONE / 2) / motion::ONE,
+            shade: ((148 * t + motion::ONE / 2) / motion::ONE) as u8,
+        }
+    }
+
+    pub unsafe fn place(b: &Backend, surface: *mut c_void, x: i32) {
+        (b.object_align)(surface, ALIGN_TOP_LEFT, x, 0);
+    }
+}
+
 /// Reveal a foreground viewport above a retained page. The live text stays
 /// at its native size and uses the viewport's clipping during the motion.
 pub struct PageReveal {
