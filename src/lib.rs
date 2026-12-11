@@ -404,6 +404,13 @@ unsafe fn toggle_card_at_height(
 }
 
 pub const RADIO_CARD_STEP: i32 = 116;
+const RADIO_TEXT_WIDTH:i32=236; // 20px padding + 12px gap + 36px indicator.
+
+/// Keep the same text width in both states so selecting a row never reflows it.
+pub fn radio_card_height(title:&[u8])->i32 {
+    wrap_card_text_width(title,THEME.font_card,RADIO_TEXT_WIDTH)
+        .map_or(106,|t|(i32::from(t.lines)*42+48).max(106))
+}
 
 /// Single-choice card from the system-version selection frame (Figma 44:1208).
 /// The caller owns which row is checked. Both circles are decorative.
@@ -415,7 +422,21 @@ pub unsafe fn radio_card(
     checked: bool,
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
-    let surface = action_card(b, parent, y, title, on_click);
+    let Some(text)=wrap_card_text_width(title,THEME.font_card,RADIO_TEXT_WIDTH) else{return core::ptr::null_mut();};
+    let height=radio_card_height(title);
+    let surface=card(b,parent,CardSpec::at(THEME.card_x,y,height));
+    if surface.is_null() {return surface;}
+    (b.object_clear_flag)(surface,FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
+    if let Some(callback)=on_click {
+        (b.object_add_flag)(surface,FLAG_CLICKABLE);
+        (b.object_on_click)(surface,callback);
+    }
+    let legend=label(b,surface,LabelSpec {text:&text.bytes,size:THEME.font_card,..Default::default()});
+    if !legend.is_null() {
+        (b.object_set_size)(legend,RADIO_TEXT_WIDTH,i32::from(text.lines)*42);
+        (b.object_align)(legend,ALIGN_LEFT_MID,20,0);
+        (b.object_clear_flag)(legend,FLAG_CLICKABLE|FLAG_SCROLLABLE|FLAG_EVENT_BUBBLE);
+    }
     if surface.is_null() || !checked {
         return surface;
     }
@@ -533,6 +554,9 @@ struct CardText {
 }
 
 fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
+    wrap_card_text_width(value,font_size,INFO_CARD_WIDTH)
+}
+fn wrap_card_text_width(value:&[u8],font_size:i32,width:i32)->Option<CardText> {
     let len = value.iter().position(|&byte| byte == 0)?;
     if len > INFO_CARD_TEXT_BYTES { return None; }
     let value = core::str::from_utf8(&value[..len]).ok()?;
@@ -545,7 +569,7 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
                 offset += 1;
             }
             text.lines += 1;
-            let end = card_line_end(remaining, font_size);
+            let end = card_line_end(remaining, font_size,width);
             text.bytes.get_mut(offset..offset + end)?.copy_from_slice(&remaining.as_bytes()[..end]);
             offset += end;
             remaining = &remaining[end..];
@@ -556,8 +580,8 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
     Some(text)
 }
 
-fn card_line_end(value: &str, font_size: i32) -> usize {
-    let limit = INFO_CARD_WIDTH * 10;
+fn card_line_end(value: &str, font_size: i32,width:i32) -> usize {
+    let limit = width * 10;
     let mut width = 0;
     let mut separator = None;
     for (index, character) in value.char_indices() {
@@ -667,6 +691,20 @@ pub unsafe fn header_title_offset(b: &Backend, title: *mut c_void, x: i32) {
 #[cfg(test)]
 mod wrapping_tests {
     use super::*;
+    #[test]
+    fn radio_titles_grow_without_clipping_or_using_indicator_space() {
+        for title in ["小米手环10 Pro 陶瓷版", "小米手环11 Pro 陶瓷版", "MMMMMMMMMMMMMMMMMMMM"] {
+            let input=std::format!("{title}\0");
+            let wrapped=wrap_card_text_width(input.as_bytes(),32,RADIO_TEXT_WIDTH).unwrap();
+            let end=wrapped.bytes.iter().position(|&b|b==0).unwrap();
+            let display=core::str::from_utf8(&wrapped.bytes[..end]).unwrap();
+            assert_eq!(display.replace('\n',""),title);
+            assert!(wrapped.lines>1 && radio_card_height(input.as_bytes())>=132);
+            for line in display.lines() {assert_eq!(card_line_end(line,32,RADIO_TEXT_WIDTH),line.len());}
+            assert!(radio_card_height(input.as_bytes())>=i32::from(wrapped.lines)*42+48);
+        }
+        assert_eq!(radio_card_height(b"M2553B1\0"),106);
+    }
     #[test]
     fn viewer_wrapping_preserves_whitespace_and_utf8() {
         for input in ["第一行\n\n第二行", "  indented\n  text", "😀测试长文件内容 不截断\n", "00000020\n00 01 FF FE  ...."] {
@@ -1455,7 +1493,7 @@ pub unsafe fn fixed_text_panel(b:&Backend,parent:*mut c_void,y:i32,height:i32,te
     (b.object_set_size)(viewport,284,height-28);
     (b.object_align)(viewport,ALIGN_TOP_LEFT,20,14);
     (b.object_clear_flag)(viewport,FLAG_SCROLLABLE|FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
-    let value=label(b,viewport,LabelSpec {text,size:24,x:0,y:0,..Default::default()});
+    let value=label(b,viewport,LabelSpec {text,size:20,x:0,y:0,..Default::default()});
     if !value.is_null() {(b.object_set_size)(value,284,height-28);}
     panel
 }
