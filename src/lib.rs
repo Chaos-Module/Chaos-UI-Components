@@ -949,6 +949,7 @@ fn input_preview_text(committed:&[u8],composing:Option<&[u8]>)->Option<CardText>
     let source=core::str::from_utf8(&committed[..end]).ok()?;
     let mut start=source.len().saturating_sub(36);
     while !source.is_char_boundary(start) {start+=1;}
+    loop {
     let mut bytes=[0u8;96];let mut n=0;
     if start!=0 {bytes[..3].copy_from_slice("…".as_bytes());n=3;}
     let tail=&source.as_bytes()[start..];bytes[n..n+tail.len()].copy_from_slice(tail);n+=tail.len();
@@ -961,7 +962,14 @@ fn input_preview_text(committed:&[u8],composing:Option<&[u8]>)->Option<CardText>
             bytes[n..n+count].copy_from_slice(&composing[..count]);
         } else if n==0 {let hint="请输入拼音".as_bytes();bytes[..hint.len()].copy_from_slice(hint);}
     } else if n==0 {let hint="请输入".as_bytes();bytes[..hint.len()].copy_from_slice(hint);}
-    wrap_card_text(&bytes,24)
+    let wrapped=wrap_card_text(&bytes,24)?;
+    if wrapped.lines<=5 {return Some(wrapped);}
+    // Prefer the complete current spelling over old committed text when wide
+    // glyphs would exceed the 204px editor. Shorten only the committed tail.
+    if start==source.len() {return None;}
+    start+=1;
+    while !source.is_char_boundary(start) {start+=1;}
+    }
 }
 
 pub unsafe fn input_preview(b:&Backend,parent:*mut c_void,y:i32,committed:&[u8],composing:Option<&[u8]>)->(*mut c_void,i32) {
@@ -988,6 +996,9 @@ mod input_preview_tests {
         let text=input_preview_text(committed,Some(b"abcdefghijklmnopqrstuvwxyzabcdef\0")).unwrap();
         assert!(core::str::from_utf8(&text.bytes).is_ok());
         assert!(i32::from(text.lines)*32+24<=184);
+        let wide=input_preview_text(b"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\0",
+            Some(b"wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww\0")).unwrap();
+        assert!(wide.lines<=5);
         assert!(input_preview_text(b"\0",Some(b"wrong!\0")).is_none());
     }
 }
