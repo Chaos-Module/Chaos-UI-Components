@@ -263,6 +263,15 @@ pub unsafe fn page_content(b: &Backend, parent: *mut c_void) -> *mut c_void {
     content
 }
 
+/// A decorative content overlay that leaves the header and touch routing intact.
+pub unsafe fn content_scrim(b: &Backend, parent: *mut c_void) -> *mut c_void {
+    let overlay = page_content(b, parent);
+    if !overlay.is_null() {
+        (b.object_clear_flag)(overlay, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
+    }
+    overlay
+}
+
 /// Paint a horizontal transition on a screen's full-page surface. Position
 /// uses Q15 pixels so the caller can step it with the shared spring.
 pub unsafe fn page_slide_x(b: &Backend, surface: *mut c_void, position: i32) {
@@ -734,10 +743,7 @@ impl CardTransition {
         title: &[u8],
         value: &[u8],
     ) -> Self {
-        let overlay = page_content(b, parent);
-        if !overlay.is_null() {
-            (b.object_clear_flag)(overlay, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
-        }
+        let overlay = content_scrim(b, parent);
         let card = if overlay.is_null() {
             overlay
         } else {
