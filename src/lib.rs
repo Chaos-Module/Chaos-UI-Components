@@ -272,6 +272,42 @@ pub unsafe fn content_scrim(b: &Backend, parent: *mut c_void) -> *mut c_void {
     overlay
 }
 
+/// Full viewport scrim used when the title and body enter together.
+pub unsafe fn page_scrim(b: &Backend, parent: *mut c_void) -> *mut c_void {
+    let overlay = page_surface(b, parent);
+    if !overlay.is_null() {
+        (b.object_clear_flag)(overlay, FLAG_EVENT_BUBBLE);
+    }
+    overlay
+}
+
+/// Exchange the front surface near the peak of the scrim. Forward and back
+/// traverse the same path in opposite directions, including interruption.
+pub struct PageHandoff {
+    pub upper_visible: bool,
+    pub opacity: u8,
+    offset_y: i32,
+}
+
+impl PageHandoff {
+    pub fn at(fraction: i32) -> Self {
+        let t = fraction.clamp(0, motion::ONE);
+        let edge = t.min(motion::ONE - t) * 2;
+        let smooth = (edge * edge / motion::ONE) * (3 * motion::ONE - 2 * edge) / motion::ONE;
+        let upper_visible = t >= motion::ONE / 2;
+        let travel = if upper_visible { 24 } else { -14 };
+        Self {
+            upper_visible,
+            opacity: ((224 * smooth + motion::ONE / 2) / motion::ONE) as u8,
+            offset_y: (travel * edge + motion::ONE / 2).div_euclid(motion::ONE),
+        }
+    }
+
+    pub unsafe fn draw(&self, b: &Backend, surface: *mut c_void) {
+        (b.object_align)(surface, ALIGN_TOP_LEFT, 0, self.offset_y);
+    }
+}
+
 /// Paint a horizontal transition on a screen's full-page surface. Position
 /// uses Q15 pixels so the caller can step it with the shared spring.
 pub unsafe fn page_slide_x(b: &Backend, surface: *mut c_void, position: i32) {
