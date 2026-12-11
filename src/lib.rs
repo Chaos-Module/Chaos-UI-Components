@@ -593,6 +593,10 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
     wrap_card_text_width(value,font_size,INFO_CARD_WIDTH)
 }
 fn wrap_card_text_width(value:&[u8],font_size:i32,width:i32)->Option<CardText> {
+    wrap_measured_text(value,font_size,width,card_line_end)
+}
+
+fn wrap_measured_text(value:&[u8],font_size:i32,width:i32,line_end:fn(&str,i32,i32)->usize)->Option<CardText> {
     let len = value.iter().position(|&byte| byte == 0)?;
     if len > INFO_CARD_TEXT_BYTES { return None; }
     let value = core::str::from_utf8(&value[..len]).ok()?;
@@ -605,7 +609,7 @@ fn wrap_card_text_width(value:&[u8],font_size:i32,width:i32)->Option<CardText> {
                 offset += 1;
             }
             text.lines += 1;
-            let end = card_line_end(remaining, font_size,width);
+            let end = line_end(remaining, font_size,width);
             text.bytes.get_mut(offset..offset + end)?.copy_from_slice(&remaining.as_bytes()[..end]);
             offset += end;
             remaining = &remaining[end..];
@@ -614,6 +618,23 @@ fn wrap_card_text_width(value:&[u8],font_size:i32,width:i32)->Option<CardText> {
     }
     *text.bytes.get_mut(offset)? = 0;
     Some(text)
+}
+
+fn native_line_end(value:&str,font_size:i32,width:i32)->usize {
+    let mut advance=0;
+    for (index,character) in value.char_indices() {
+        let units=match character {
+            ' '|'i'|'j'|'l'|'I'|'.'|','|':'|';'|'!'=>8,
+            'a'..='h'|'k'..='z'=>16,
+            '0'..='9'=>18,
+            'A'..='Z'=>22,
+            c if c.is_ascii()=>26,
+            _=>32,
+        };
+        advance+=units*font_size;
+        if advance>width*32 {return index;}
+    }
+    value.len()
 }
 
 fn card_line_end(value: &str, font_size: i32,width:i32) -> usize {
@@ -656,7 +677,7 @@ pub unsafe fn fit_existing_label(b:&Backend,object:*mut c_void,text:&[u8],layout
         || !(64..=layout.width).contains(&layout.wrap_width)
         || !(1..=64).contains(&layout.font_size) || !(layout.font_size..=128).contains(&layout.line_height)
         || !(0..=128).contains(&layout.bottom_padding) {return None;}
-    let text=wrap_card_text_width(text,layout.font_size,layout.wrap_width)?;
+    let text=wrap_measured_text(text,layout.font_size,layout.wrap_width,native_line_end)?;
     let height=i32::from(text.lines)*layout.line_height+layout.bottom_padding;
     (b.label_set_text)(object,text.bytes.as_ptr());
     (b.object_set_size)(object,layout.width,height);
