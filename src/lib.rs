@@ -1041,6 +1041,28 @@ pub unsafe fn keyboard_panel(b:&Backend,images:&ImageBackend,scroll:&KeyboardBac
     keyboard_panel_stateful(b,images,scroll,parent,y,layout,icons,&[],&mut KeyboardScroll::new(),&mut callback)
 }
 
+/// User-requested pure numeric grid. Uses the same key primitive as the text
+/// keyboard; the page owns all input, callbacks and the returned object tree.
+pub const NUMERIC_KEYBOARD_HEIGHT:i32=218;
+pub unsafe fn numeric_keyboard_panel(b:&Backend,images:&ImageBackend,
+    parent:*mut c_void,y:i32,backspace:*const c_void,
+    mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
+    let root=(b.object_create)(parent);
+    if root.is_null() {return root;}
+    (b.object_flatten)(root);(b.object_set_size)(root,336,NUMERIC_KEYBOARD_HEIGHT);
+    (b.object_align)(root,ALIGN_TOP_LEFT,0,y);(b.object_set_bg)(root,THEME.bg);
+    (b.object_clear_flag)(root,FLAG_SCROLLABLE|FLAG_CLICKABLE);
+    for index in 0..12 {
+        let key=if index<9 {b'1' as u16+index as u16}
+            else { [KEYBOARD_HIDE,b'0' as u16,KEYBOARD_BACKSPACE][index-9] };
+        let digit=[key as u8,0];
+        let text=if key==KEYBOARD_HIDE {"确定\0".as_bytes()}else{&digit};
+        keyboard_keycap(b,images,root,6+(index%3) as i32*110,6+(index/3) as i32*53,
+            104,text,if key==KEYBOARD_BACKSPACE {backspace}else{core::ptr::null()},callback(key));
+    }
+    root
+}
+
 pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
     parent:*mut c_void,y:i32,layout:KeyLayout,icons:KeyboardIcons,candidates:&[&[u8]],
     state:&mut KeyboardScroll,
