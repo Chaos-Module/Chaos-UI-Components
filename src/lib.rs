@@ -263,6 +263,13 @@ pub unsafe fn page_content(b: &Backend, parent: *mut c_void) -> *mut c_void {
     content
 }
 
+/// Paint a horizontal transition on a screen's full-page surface. Position
+/// uses Q15 pixels so the caller can step it with the shared spring.
+pub unsafe fn page_slide_x(b: &Backend, surface: *mut c_void, position: i32) {
+    let x = position.saturating_add(motion::ONE / 2).div_euclid(motion::ONE);
+    (b.object_align)(surface, ALIGN_TOP_LEFT, x, 0);
+}
+
 /// Shared list section title, measured from the homepage's tools heading.
 pub unsafe fn section_heading(b: &Backend, parent: *mut c_void, y: i32,
     title: &[u8]) -> *mut c_void {
@@ -645,13 +652,55 @@ pub unsafe fn wrapping_info_card(
     spec: InfoCardSpec<'_>,
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> Option<(InfoCard, i32)> {
+    let card = retained_info_card(b, parent, spec, on_click)?;
+    let height = card.occupied_height();
+    Some((card.info, height))
+}
+
+/// A wrapping card whose value can change while its interaction target and
+/// containing scroll view stay alive. Keep the returned height in the layout.
+pub struct RetainedInfoCard {
+    pub info: InfoCard,
+    title_lines: u16,
+    value_lines: u16,
+}
+
+impl RetainedInfoCard {
+    pub fn occupied_height(&self) -> i32 {
+        info_card_height(self.value_lines) + INFO_TITLE_LINE * (self.title_lines as i32 - 1)
+    }
+
+    pub unsafe fn set_value(&mut self, b: &Backend, value: &[u8]) -> bool {
+        let Some(wrapped) = wrap_card_text(value, INFO_VALUE_SIZE) else { return false; };
+        if self.info.value.is_null() { return false; }
+        (b.label_set_text)(self.info.value, wrapped.bytes.as_ptr());
+        if self.value_lines != wrapped.lines {
+            self.value_lines = wrapped.lines;
+            (b.object_set_size)(self.info.value, INFO_CARD_WIDTH, INFO_VALUE_LINE * i32::from(wrapped.lines));
+            (b.object_set_size)(self.info.surface, THEME.card_w, self.occupied_height());
+        }
+        true
+    }
+
+    pub unsafe fn place(&self, b: &Backend, y: i32) {
+        if !self.info.surface.is_null() {
+            (b.object_align)(self.info.surface, ALIGN_TOP_LEFT, THEME.card_x, y);
+        }
+    }
+}
+
+pub unsafe fn retained_info_card(
+    b: &Backend,
+    parent: *mut c_void,
+    spec: InfoCardSpec<'_>,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> Option<RetainedInfoCard> {
     let title = wrap_card_text(spec.title, INFO_TITLE_SIZE)?;
     let value = wrap_card_text(spec.value, INFO_VALUE_SIZE)?;
     let spec = InfoCardSpec { y: spec.y, title: &title.bytes, value: &value.bytes };
-    let card = info_card_text(b, parent, spec, title.lines, value.lines);
-    if let Some(callback) = on_click { bind_card_click(b, card.surface, callback); }
-    let height = info_card_height(value.lines) + INFO_TITLE_LINE * i32::from(title.lines - 1);
-    Some((card, height))
+    let info = info_card_text(b, parent, spec, title.lines, value.lines);
+    if let Some(callback) = on_click { bind_card_click(b, info.surface, callback); }
+    Some(RetainedInfoCard { info, title_lines: title.lines, value_lines: value.lines })
 }
 
 pub unsafe fn info_card(b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>) -> InfoCard {
