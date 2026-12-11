@@ -33,107 +33,104 @@ pub enum Mode {
     Reduced,
 }
 
-/// A critically damped spring. Velocity is measured in value units per second.
+/// Q15 units. ONE represents 1.0 or one pixel, depending on the property.
+pub const ONE: i32 = 1 << 15;
+
+/// A critically damped spring. Position and velocity use Q15 fixed point,
+/// with velocity measured per second. Device code needs no floating runtime.
 /// Retargeting preserves both position and velocity, including during a reversal.
 /// Applications normally animate a normalized 0..1 fraction or screen pixels.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
-    value: f32,
-    target: f32,
-    velocity: f32,
-    omega: f32,
+    value: i64,
+    target: i64,
+    velocity: i64,
+    omega: i64,
 }
 
 impl Spring {
-    pub const fn new(value: f32) -> Self {
-        let value = if value.is_finite() && value.abs() <= 1_000_000.0 { value } else { 0.0 };
-        Self { value, target: value, velocity: 0.0, omega: 25.0 }
+    pub const fn new(value: i32) -> Self {
+        Self { value: value as i64, target: value as i64, velocity: 0, omega: 25 * ONE as i64 }
     }
 
-    pub const fn value(&self) -> f32 {
-        self.value
+    pub const fn value(&self) -> i32 {
+        self.value as i32
     }
 
-    pub const fn velocity(&self) -> f32 {
+    pub const fn velocity(&self) -> i64 {
         self.velocity
     }
 
-    pub const fn target(&self) -> f32 {
-        self.target
+    pub const fn target(&self) -> i32 {
+        self.target as i32
     }
 
-    /// Reject invalid input without damaging an in-flight animation.
-    pub fn retarget(&mut self, target: f32, preset: Preset, mode: Mode) -> bool {
-        if !target.is_finite() || target.abs() > 1_000_000.0 {
-            return false;
-        }
-        self.target = target;
-        self.omega = 5_000.0 / preset.duration_ms() as f32;
+    pub fn retarget(&mut self, target: i32, preset: Preset, mode: Mode) {
+        self.target = target as i64;
+        self.omega = (5_000 * ONE / preset.duration_ms() as i32) as i64;
         if mode == Mode::Reduced {
             self.finish();
         }
-        true
     }
 
     /// Track a pointer directly, then call retarget when the gesture ends.
-    pub fn follow(&mut self, value: f32, velocity: f32) -> bool {
-        if !value.is_finite() || !velocity.is_finite()
-            || value.abs() > 1_000_000.0 || velocity.abs() > 1_000_000.0
-        {
-            return false;
-        }
-        self.value = value;
-        self.target = value;
-        self.velocity = velocity;
-        true
+    pub fn follow(&mut self, value: i32, velocity: i32) {
+        self.value = value as i64;
+        self.target = value as i64;
+        self.velocity = velocity as i64;
     }
 
     pub fn active(&self) -> bool {
-        self.value != self.target || self.velocity != 0.0
+        self.value != self.target || self.velocity != 0
     }
 
     pub fn finish(&mut self) {
         self.value = self.target;
-        self.velocity = 0.0;
+        self.velocity = 0;
     }
 
     /// Advance by wall-clock time, independently of display refresh rate.
     /// A long suspended interval settles immediately instead of replaying stale
     /// motion. Small analytical substeps keep the exponential approximation
     /// accurate at both 30 and 60 Hz without requiring libm on the wearable.
-    pub fn advance(&mut self, elapsed_ms: u32) -> f32 {
+    pub fn advance(&mut self, elapsed_ms: u32) -> i32 {
         if elapsed_ms >= 4_000 {
             self.finish();
-            return self.value;
+            return self.value();
         }
         let mut remaining = elapsed_ms;
         while remaining > 0 && self.active() {
             let step = remaining.min(4);
             remaining -= step;
-            let dt = step as f32 * 0.001;
-            let x = self.omega * dt;
-            let x2 = x * x;
-            let decay = 1.0 / (1.0 + x + x2 * 0.5 + x2 * x / 6.0 + x2 * x2 / 24.0);
+            let dt = step as i64;
+            let x = self.omega * dt / 1_000;
+            let x2 = x * x / ONE as i64;
+            let denominator = ONE as i64 + x + x2 / 2
+                + x2 * x / (6 * ONE as i64) + x2 * x2 / (24 * ONE as i64);
+            // ONE squared fits i32, so Cortex-M33 uses its native division.
+            let decay = ((ONE * ONE) / denominator as i32) as i64;
             let displacement = self.value - self.target;
-            let coefficient = self.velocity + self.omega * displacement;
-            self.value = self.target + (displacement + coefficient * dt) * decay;
-            self.velocity = (self.velocity - self.omega * coefficient * dt) * decay;
-            if (self.value - self.target).abs() < 0.00025 && self.velocity.abs() < 0.001 {
+            let coefficient = self.velocity + self.omega * displacement / ONE as i64;
+            self.value = (self.target + (displacement + coefficient * dt / 1_000) * decay / ONE as i64)
+                .clamp(i32::MIN as i64, i32::MAX as i64);
+            self.velocity = (self.velocity - self.omega * coefficient / ONE as i64 * dt / 1_000)
+                * decay / ONE as i64;
+            if (self.value - self.target).abs() < 8 && self.velocity.abs() < 32 {
                 self.finish();
             }
         }
-        self.value
+        self.value()
     }
 }
 
 /// Interpolate RGB channels with an exact endpoint and a clamped fraction.
-pub fn mix_color(from: u32, to: u32, fraction: f32) -> u32 {
-    let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+pub fn mix_color(from: u32, to: u32, fraction: i32) -> u32 {
+    let fraction = fraction.clamp(0, ONE);
     let mut result = 0;
     for shift in [0, 8, 16] {
-        let start = ((from >> shift) & 255) as f32;
-        let end = ((to >> shift) & 255) as f32;
-        let channel = (start + (end - start) * fraction + 0.5) as u32;
+        let start = ((from >> shift) & 255) as i32;
+        let end = ((to >> shift) & 255) as i32;
+        let channel = ((start * ONE + (end - start) * fraction + ONE / 2) / ONE) as u32;
         result |= channel << shift;
     }
     result
@@ -157,7 +154,7 @@ pub struct Key {
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
     pub key: Key,
-    pub value: f32,
+    pub value: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -187,15 +184,16 @@ impl<const N: usize> Tracks<N> {
 
     /// Existing tracks retain their velocity. A full pool refuses a new track
     /// so the caller can apply its final value immediately, preserving function.
-    pub fn animate(&mut self, key: Key, from: f32, to: f32, preset: Preset, mode: Mode) -> bool {
-        if key.owner.page == 0 || key.object == 0 || !from.is_finite() || from.abs() > 1_000_000.0 {
+    pub fn animate(&mut self, key: Key, from: i32, to: i32, preset: Preset, mode: Mode) -> bool {
+        if key.owner.page == 0 || key.object == 0 {
             return false;
         }
         if let Some(track) = self.entries.iter_mut().flatten().find(|track| track.key == key) {
-            return track.spring.retarget(to, preset, mode);
+            track.spring.retarget(to, preset, mode);
+            return true;
         }
         let mut spring = Spring::new(from);
-        if !spring.retarget(to, preset, mode) { return false; }
+        spring.retarget(to, preset, mode);
         let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else { return false; };
         *slot = Some(Track { key, spring });
         true
@@ -235,78 +233,77 @@ mod tests {
 
     #[test]
     fn reversal_keeps_position_and_velocity() {
-        let mut spring = Spring::new(0.0);
-        spring.retarget(1.0, Preset::Selection, Mode::Full);
+        let mut spring = Spring::new(0);
+        spring.retarget(ONE, Preset::Selection, Mode::Full);
         spring.advance(70);
         let before = (spring.value(), spring.velocity());
-        spring.retarget(0.0, Preset::Selection, Mode::Full);
+        spring.retarget(0, Preset::Selection, Mode::Full);
         assert_eq!(before, (spring.value(), spring.velocity()));
         spring.advance(1);
         assert!(spring.value() >= before.0);
         spring.advance(2_000);
-        assert_eq!(spring.value(), 0.0);
+        assert_eq!(spring.value(), 0);
         assert!(!spring.active());
     }
 
     #[test]
     fn pointer_velocity_continues_after_release() {
-        let mut spring = Spring::new(0.0);
-        assert!(spring.follow(0.4, 2.0));
-        spring.retarget(1.0, Preset::Release, Mode::Full);
-        assert_eq!(spring.velocity(), 2.0);
-        let step = spring.advance(1) - 0.4;
-        assert!((step - 0.002).abs() < 0.0003);
+        let mut spring = Spring::new(0);
+        spring.follow(ONE * 2 / 5, ONE * 2);
+        spring.retarget(ONE, Preset::Release, Mode::Full);
+        assert_eq!(spring.velocity(), (ONE * 2) as i64);
+        let step = spring.advance(1) - ONE * 2 / 5;
+        assert!((step - ONE / 500).abs() < 12);
     }
 
     #[test]
     fn frame_rate_does_not_change_the_motion() {
-        let mut fast = Spring::new(0.0);
-        fast.retarget(1.0, Preset::Navigation, Mode::Full);
+        let mut fast = Spring::new(0);
+        fast.retarget(ONE, Preset::Navigation, Mode::Full);
         let mut slow = fast;
         for _ in 0..20 { fast.advance(16); }
         for _ in 0..10 { slow.advance(32); }
-        assert!((fast.value() - slow.value()).abs() < 0.00001);
-        assert!((fast.velocity() - slow.velocity()).abs() < 0.00001);
+        assert!((fast.value() - slow.value()).abs() < 4);
+        assert!((fast.velocity() - slow.velocity()).abs() < 4);
     }
 
     #[test]
     fn rest_to_rest_is_monotonic_and_settles_exactly() {
-        let mut spring = Spring::new(0.0);
-        spring.retarget(1.0, Preset::Selection, Mode::Full);
-        let mut previous = 0.0;
+        let mut spring = Spring::new(0);
+        spring.retarget(ONE, Preset::Selection, Mode::Full);
+        let mut previous = 0;
         for _ in 0..180 {
             let value = spring.advance(16);
-            assert!(value >= previous && value <= 1.0);
+            assert!(value >= previous && value <= ONE);
             previous = value;
         }
-        assert_eq!(spring.value(), 1.0);
-        assert_eq!(spring.velocity(), 0.0);
+        assert_eq!(spring.value(), ONE);
+        assert_eq!(spring.velocity(), 0);
         assert!(!spring.active());
     }
 
     #[test]
     fn reduced_motion_and_suspend_finish_pending_motion() {
-        let mut spring = Spring::new(0.0);
-        spring.retarget(1.0, Preset::Navigation, Mode::Reduced);
-        assert_eq!(spring.value(), 1.0);
+        let mut spring = Spring::new(0);
+        spring.retarget(ONE, Preset::Navigation, Mode::Reduced);
+        assert_eq!(spring.value(), ONE);
         assert!(!spring.active());
-        spring.retarget(0.0, Preset::Navigation, Mode::Full);
+        spring.retarget(0, Preset::Navigation, Mode::Full);
         spring.advance(10_000);
-        assert_eq!(spring.value(), 0.0);
+        assert_eq!(spring.value(), 0);
         assert!(!spring.active());
     }
 
     #[test]
-    fn invalid_updates_leave_the_animation_intact() {
-        let mut spring = Spring::new(0.0);
-        spring.retarget(1.0, Preset::Press, Mode::Full);
-        assert!(!spring.retarget(f32::NAN, Preset::Press, Mode::Full));
-        assert!(!spring.follow(1.0, f32::INFINITY));
-        assert_eq!(spring.target(), 1.0);
-        assert_eq!(mix_color(0x000000, 0xffffff, 0.5), 0x808080);
-        assert_eq!(mix_color(0x2478f5, 0x262626, 2.0), 0x262626);
-        assert_eq!(mix_color(0x2478f5, 0x262626, f32::NAN), 0x2478f5);
-        assert_eq!(Spring::new(f32::NAN).value(), 0.0);
+    fn full_fixed_point_range_and_color_endpoints_are_bounded() {
+        let mut spring = Spring::new(i32::MIN);
+        spring.retarget(i32::MAX, Preset::Press, Mode::Full);
+        for _ in 0..200 { spring.advance(16); }
+        spring.advance(4_000);
+        assert_eq!(spring.value(), i32::MAX);
+        assert_eq!(mix_color(0, 0xffffff, ONE / 2), 0x808080);
+        assert_eq!(mix_color(0x2478f5, 0x262626, ONE * 2), 0x262626);
+        assert_eq!(mix_color(0x2478f5, 0x262626, -ONE), 0x2478f5);
     }
 
     fn key(generation: u32, object: usize) -> Key {
@@ -316,8 +313,8 @@ mod tests {
     #[test]
     fn page_generation_cancellation_keeps_the_new_tree_alive() {
         let mut tracks = Tracks::<3>::new();
-        tracks.animate(key(1, 10), 0.0, 1.0, Preset::Press, Mode::Full);
-        tracks.animate(key(2, 10), 0.0, 1.0, Preset::Press, Mode::Full);
+        tracks.animate(key(1, 10), 0, ONE, Preset::Press, Mode::Full);
+        tracks.animate(key(2, 10), 0, ONE, Preset::Press, Mode::Full);
         tracks.cancel_owner(key(1, 10).owner);
         let mut frames = [None; 3];
         assert_eq!(tracks.advance(16, &mut frames), 1);
@@ -331,20 +328,20 @@ mod tests {
     #[test]
     fn full_pool_retargets_existing_objects_and_reclaims_completed_slots() {
         let mut tracks = Tracks::<1>::new();
-        assert!(tracks.animate(key(1, 10), 0.0, 1.0, Preset::Press, Mode::Full));
-        assert!(!tracks.animate(key(1, 11), 0.0, 1.0, Preset::Press, Mode::Full));
+        assert!(tracks.animate(key(1, 10), 0, ONE, Preset::Press, Mode::Full));
+        assert!(!tracks.animate(key(1, 11), 0, ONE, Preset::Press, Mode::Full));
         let mut frames = [None; 1];
         tracks.advance(40, &mut frames);
         let before = frames[0].unwrap().value;
-        assert!(tracks.animate(key(1, 10), 0.0, 0.0, Preset::Release, Mode::Full));
+        assert!(tracks.animate(key(1, 10), 0, 0, Preset::Release, Mode::Full));
         tracks.advance(0, &mut frames);
         assert_eq!(frames[0].unwrap().value, before);
         tracks.advance(4_000, &mut frames);
-        assert_eq!(frames[0].unwrap().value, 0.0);
+        assert_eq!(frames[0].unwrap().value, 0);
         assert!(!tracks.pending());
-        assert!(tracks.animate(key(1, 11), 0.0, 1.0, Preset::Press, Mode::Reduced));
+        assert!(tracks.animate(key(1, 11), 0, ONE, Preset::Press, Mode::Reduced));
         tracks.advance(0, &mut frames);
-        assert_eq!(frames[0].unwrap().value, 1.0);
+        assert_eq!(frames[0].unwrap().value, ONE);
         assert!(!tracks.pending());
     }
 }
