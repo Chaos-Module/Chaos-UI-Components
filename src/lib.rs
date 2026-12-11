@@ -958,7 +958,7 @@ fn input_preview_text(committed:&[u8],composing:Option<&[u8]>)->Option<CardText>
         if count>0 {
             if n>0 {bytes[n]=b'\n';n+=1;}
             let caption="拼音: ".as_bytes();bytes[n..n+caption.len()].copy_from_slice(caption);n+=caption.len();
-            bytes[n..n+count].copy_from_slice(&composing[..count]);n+=count;
+            bytes[n..n+count].copy_from_slice(&composing[..count]);
         } else if n==0 {let hint="请输入拼音".as_bytes();bytes[..hint.len()].copy_from_slice(hint);}
     } else if n==0 {let hint="请输入".as_bytes();bytes[..hint.len()].copy_from_slice(hint);}
     wrap_card_text(&bytes,24)
