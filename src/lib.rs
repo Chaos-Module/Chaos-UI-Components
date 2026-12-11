@@ -14,6 +14,8 @@
 use core::ffi::c_void;
 
 pub mod motion;
+mod scroll_indicator;
+pub use scroll_indicator::ScrollIndicator;
 
 // ===========================================================================
 // Theme
