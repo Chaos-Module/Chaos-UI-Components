@@ -757,7 +757,11 @@ impl CardTransition {
             + ((to.height - from.height) * t + motion::ONE / 2).div_euclid(motion::ONE);
         (b.object_set_size)(self.card, THEME.card_w + 2 * grow, height + 2 * grow);
         (b.object_align)(self.card, ALIGN_TOP_LEFT, THEME.card_x - grow, y - grow);
-        ((230 * arc + motion::ONE / 2) / motion::ONE) as u8
+        // Ease both sides of the brief page handoff. Around the midpoint the
+        // two page backgrounds exchange underneath a fully covered viewport.
+        let fade = (5 * t.min(motion::ONE - t) / 2).min(motion::ONE);
+        let smooth = (fade * fade / motion::ONE) * (3 * motion::ONE - 2 * fade) / motion::ONE;
+        ((255 * smooth + motion::ONE / 2) / motion::ONE) as u8
     }
 }
 
