@@ -301,6 +301,13 @@ impl PagePush {
         }
     }
 
+    /// Adjacent pages have equal weight and move without a depth shadow.
+    pub fn pagination(fraction: i32) -> Self {
+        let t = fraction.clamp(0, motion::ONE);
+        let foreground_x = (THEME.screen_w * (motion::ONE - t) + motion::ONE / 2) / motion::ONE;
+        Self { background_x: foreground_x - THEME.screen_w, foreground_x, shade: 0 }
+    }
+
     pub unsafe fn place(b: &Backend, surface: *mut c_void, x: i32) {
         (b.object_align)(surface, ALIGN_TOP_LEFT, x, 0);
     }
