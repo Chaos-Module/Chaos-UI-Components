@@ -8,7 +8,6 @@ use crate::{Backend, ALIGN_TOP_LEFT, FLAG_CLICKABLE, FLAG_EVENT_BUBBLE, FLAG_HID
 const WIDTH: i32 = 14;
 const INSET: i32 = 2;
 const MIN_THUMB: i32 = 14;
-const MAX_THUMB: i32 = 30;
 const MAX_TRACK: i32 = 86;
 
 #[derive(Clone, Copy)]
@@ -69,7 +68,7 @@ fn geometry(viewport: i32, position: i32, remaining: i32) -> Option<(i32, i32, i
     let track = (viewport - 24).min(MAX_TRACK);
     let span = track - INSET * 2;
     if extent <= 0 || span <= MIN_THUMB { return None; }
-    let normal = MIN_THUMB + (MAX_THUMB - MIN_THUMB) * viewport / (viewport + extent);
+    let normal = span * viewport / (viewport + extent);
     let clamped = position.clamp(0, extent);
     let over = position.saturating_sub(clamped).saturating_abs() / 2;
     let height = normal.saturating_sub(over).clamp(MIN_THUMB, span - 1);
@@ -85,16 +84,17 @@ mod tests {
     fn thumb_tracks_the_range_with_an_inset() {
         assert_eq!(geometry(400, 0, -20), None);
         assert_eq!(geometry(400, 11, -11), None);
-        assert_eq!(geometry(400, 0, 400), Some((86, 2, 22)));
-        assert_eq!(geometry(400, 200, 200), Some((86, 32, 22)));
-        assert_eq!(geometry(400, 400, 0), Some((86, 62, 22)));
-        assert_eq!(geometry(400, 0, 35), Some((86, 2, 28)));
+        assert_eq!(geometry(400, 0, 400), Some((86, 2, 41)));
+        assert_eq!(geometry(400, 200, 200), Some((86, 22, 41)));
+        assert_eq!(geometry(400, 400, 0), Some((86, 43, 41)));
+        assert_eq!(geometry(400, 0, 35), Some((86, 2, 75)));
+        assert_eq!(geometry(400, 0, 800), Some((86, 2, 27)));
     }
 
     #[test]
     fn overscroll_shortens_the_thumb_and_keeps_it_at_the_edge() {
-        assert_eq!(geometry(400, -24, 424), Some((86, 2, MIN_THUMB)));
-        assert_eq!(geometry(400, 424, -24), Some((86, 70, MIN_THUMB)));
+        assert_eq!(geometry(400, -24, 424), Some((86, 2, 29)));
+        assert_eq!(geometry(400, 424, -24), Some((86, 55, 29)));
         assert_eq!(geometry(400, 450, 20_000), Some((86, 3, MIN_THUMB)));
     }
 }
