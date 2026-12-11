@@ -933,6 +933,64 @@ pub struct KeyboardIcons {
     pub english: *const c_void,
 }
 pub const KEYBOARD_HIDE: u16 = 133;
+pub const KEYBOARD_LANGUAGE:u16=134;
+
+/// Independent toggle immediately right of hide. Legend names the destination.
+pub unsafe fn keyboard_language_key(b:&Backend,images:&ImageBackend,parent:*mut c_void,
+    chinese:bool,callback:Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
+    keyboard_keycap(b,images,parent,57,6,47,if chinese {b"EN\0"}else{"中\0".as_bytes()},
+        core::ptr::null(),callback)
+}
+
+/// The editor is compact and always keeps preedit in the first visible card.
+/// Full text remains owned by the module; this only formats a bounded UTF-8 tail.
+fn input_preview_text(committed:&[u8],composing:Option<&[u8]>)->Option<CardText> {
+    let end=committed.iter().position(|b|*b==0)?;
+    let source=core::str::from_utf8(&committed[..end]).ok()?;
+    let mut start=source.len().saturating_sub(36);
+    while !source.is_char_boundary(start) {start+=1;}
+    let mut bytes=[0u8;96];let mut n=0;
+    if start!=0 {bytes[..3].copy_from_slice("…".as_bytes());n=3;}
+    let tail=&source.as_bytes()[start..];bytes[n..n+tail.len()].copy_from_slice(tail);n+=tail.len();
+    if let Some(composing)=composing {
+        let count=composing.iter().position(|b|*b==0)?;
+        if count>32 || !composing[..count].iter().all(u8::is_ascii_alphabetic) {return None;}
+        if count>0 {
+            if n>0 {bytes[n]=b'\n';n+=1;}
+            let caption="拼音: ".as_bytes();bytes[n..n+caption.len()].copy_from_slice(caption);n+=caption.len();
+            bytes[n..n+count].copy_from_slice(&composing[..count]);n+=count;
+        } else if n==0 {let hint="请输入拼音".as_bytes();bytes[..hint.len()].copy_from_slice(hint);}
+    } else if n==0 {let hint="请输入".as_bytes();bytes[..hint.len()].copy_from_slice(hint);}
+    wrap_card_text(&bytes,24)
+}
+
+pub unsafe fn input_preview(b:&Backend,parent:*mut c_void,y:i32,committed:&[u8],composing:Option<&[u8]>)->(*mut c_void,i32) {
+    let Some(text)=input_preview_text(committed,composing) else{return (core::ptr::null_mut(),0);};
+    let height=(i32::from(text.lines)*32+24).max(80);
+    let surface=card(b,parent,CardSpec::at(6,y,height));
+    if !surface.is_null() {
+        (b.object_clear_flag)(surface,FLAG_CLICKABLE|FLAG_SCROLLABLE|FLAG_EVENT_BUBBLE);
+        let legend=label(b,surface,LabelSpec {text:&text.bytes,size:24,x:20,y:12,..Default::default()});
+        if !legend.is_null() {(b.object_set_size)(legend,284,height-24);}
+    }
+    (surface,height)
+}
+
+#[cfg(test)]
+mod input_preview_tests {
+    use super::*;
+    #[test]
+    fn first_pinyin_letter_and_long_utf8_tail_stay_visible() {
+        let text=input_preview_text(b"\0",Some(b"n\0")).unwrap();
+        assert!(core::str::from_utf8(&text.bytes).unwrap().starts_with("拼音: n"));
+        assert_eq!(text.lines,1);
+        let committed="你好世界你好世界你好世界你好世界你好世界\0".as_bytes();
+        let text=input_preview_text(committed,Some(b"abcdefghijklmnopqrstuvwxyzabcdef\0")).unwrap();
+        assert!(core::str::from_utf8(&text.bytes).is_ok());
+        assert!(i32::from(text.lines)*32+24<=184);
+        assert!(input_preview_text(b"\0",Some(b"wrong!\0")).is_none());
+    }
+}
 
 /// Rounded key with a 2px native-pixel approximation of the 1.5px Figma border.
 /// The inner surface and label cannot steal clicks or scroll gestures.
@@ -981,18 +1039,18 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
     (b.object_flatten)(root);(b.object_set_size)(root,336,196);
     (b.object_align)(root,ALIGN_TOP_LEFT,0,y);(b.object_set_bg)(root,THEME.bg);
     (b.object_set_radius)(root,13);(b.object_clear_flag)(root,FLAG_SCROLLABLE|FLAG_CLICKABLE);
+    keyboard_keycap(b,images,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
+    keyboard_language_key(b,images,root,layout==KeyLayout::Chinese,callback(KEYBOARD_LANGUAGE));
     if layout==KeyLayout::Chinese {
-        keyboard_keycap(b,images,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
         keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
         state.candidate_view=keyboard_candidate_strip(b,images,scroll,root,candidates,&mut callback);
         if !state.candidate_view.is_null() {(scroll.set_x)(state.candidate_view,state.candidates);}
     } else if layout==KeyLayout::Symbols {
-        keyboard_keycap(b,images,root,6,6,160,b"",icons.english,callback(KEYBOARD_MODE));
-        keyboard_keycap(b,images,root,170,6,160,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
+        keyboard_keycap(b,images,root,108,6,171,b"",icons.english,callback(KEYBOARD_MODE));
+        keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
     } else {
-        keyboard_keycap(b,images,root,6,6,47,b"",icons.hide,callback(KEYBOARD_HIDE));
-        keyboard_keycap(b,images,root,57,6,109,b"",if layout==KeyLayout::Upper {icons.caps}else{icons.shift},callback(KEYBOARD_SHIFT));
-        keyboard_keycap(b,images,root,170,6,109,b"123\0",core::ptr::null(),callback(KEYBOARD_MODE));
+        keyboard_keycap(b,images,root,108,6,83,b"",if layout==KeyLayout::Upper {icons.caps}else{icons.shift},callback(KEYBOARD_SHIFT));
+        keyboard_keycap(b,images,root,195,6,84,b"123\0",core::ptr::null(),callback(KEYBOARD_MODE));
         keyboard_keycap(b,images,root,283,6,47,b"",icons.backspace,callback(KEYBOARD_BACKSPACE));
     }
     let viewport=(b.object_create)(root);
@@ -1025,11 +1083,11 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
 pub unsafe fn keyboard_candidate_strip(b:&Backend,images:&ImageBackend,scroll:&KeyboardBackend,
     parent:*mut c_void,candidates:&[&[u8]],
     mut callback:impl FnMut(u16)->Option<unsafe extern "C" fn(*mut c_void)>)->*mut c_void {
-    let capsule=keyboard_keycap(b,images,parent,57,6,222,b"\0",core::ptr::null(),None);
+    let capsule=keyboard_keycap(b,images,parent,108,6,171,b"\0",core::ptr::null(),None);
     if capsule.is_null() {return capsule;}
     let viewport=(b.object_create)(capsule);
     if viewport.is_null() {return viewport;}
-    (b.object_flatten)(viewport);(b.object_set_size)(viewport,218,43);
+    (b.object_flatten)(viewport);(b.object_set_size)(viewport,167,43);
     (b.object_align)(viewport,ALIGN_TOP_LEFT,2,2);
     (b.object_clear_flag)(viewport,FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
     (b.object_add_flag)(viewport,FLAG_SCROLLABLE);(scroll.horizontal_scroll)(viewport);
@@ -1039,7 +1097,7 @@ pub unsafe fn keyboard_candidate_strip(b:&Backend,images:&ImageBackend,scroll:&K
     (b.object_align)(area,ALIGN_TOP_LEFT,0,0);
     if candidates.is_empty() {
         label(b,area,LabelSpec {text:"拼音\0".as_bytes(),size:26,x:10,y:6,..Default::default()});
-        (b.object_set_size)(area,218,43);return viewport;
+        (b.object_set_size)(area,167,43);return viewport;
     }
     let mut x=0;
     for (index,text) in candidates.iter().take(KEYBOARD_CANDIDATES).enumerate() {
@@ -1058,7 +1116,7 @@ pub unsafe fn keyboard_candidate_strip(b:&Backend,images:&ImageBackend,scroll:&K
         if !legend.is_null() {(b.object_align)(legend,ALIGN_CENTER,0,0);}
         x+=width;
     }
-    (b.object_set_size)(area,x.max(218),43);viewport
+    (b.object_set_size)(area,x.max(167),43);viewport
 }
 
 // ===========================================================================
