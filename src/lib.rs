@@ -382,6 +382,19 @@ pub unsafe fn action_card_with_height(
     action_card_title(b, parent, y, height, title, on_click).0
 }
 
+/// Action card handles for owners that move the selected card between pages.
+pub unsafe fn action_card_parts(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> InfoCard {
+    let (surface, title) = action_card_title(b, parent, y, height, title, on_click);
+    InfoCard { surface, title, value: core::ptr::null_mut() }
+}
+
 unsafe fn action_card_title(
     b: &Backend,
     parent: *mut c_void,
@@ -636,6 +649,7 @@ pub struct InfoCardSpec<'a> {
     pub value: &'a [u8],
 }
 
+#[derive(Clone, Copy)]
 pub struct InfoCard {
     pub surface: *mut c_void,
     pub title: *mut c_void,
@@ -855,6 +869,8 @@ impl CardAnchor {
 pub struct CardTransition {
     pub overlay: *mut c_void,
     pub card: *mut c_void,
+    pub title: *mut c_void,
+    pub value: *mut c_void,
 }
 
 impl CardTransition {
@@ -865,13 +881,23 @@ impl CardTransition {
         value: &[u8],
     ) -> Self {
         let overlay = content_scrim(b, parent);
-        let card = if overlay.is_null() {
-            overlay
-        } else {
+        let info = if overlay.is_null() { None } else {
             wrapping_info_card(b, overlay, InfoCardSpec { y: 0, title, value }, None)
-                .map_or(core::ptr::null_mut(), |(card, _)| card.surface)
+                .map(|(card, _)| card)
         };
-        Self { overlay, card }
+        Self::with_card(overlay, info)
+    }
+
+    pub unsafe fn action(b: &Backend, parent: *mut c_void, title: &[u8], height: i32) -> Self {
+        let overlay = content_scrim(b, parent);
+        let info = (!overlay.is_null()).then(|| action_card_parts(b, overlay, 0, height, title, None));
+        Self::with_card(overlay, info)
+    }
+
+    fn with_card(overlay: *mut c_void, info: Option<InfoCard>) -> Self {
+        let empty = core::ptr::null_mut();
+        let info = info.unwrap_or(InfoCard { surface: empty, title: empty, value: empty });
+        Self { overlay, card: info.surface, title: info.title, value: info.value }
     }
 
     /// Draw geometry and return the scrim opacity for the current frame.
