@@ -1,5 +1,21 @@
 # Chaos-UI-Components
 
+## 动效
+
+2026-12-11用户批准统一动效。`motion` 提供无堆、无定时器的临界阻尼弹簧与颜色插值，
+由宿主传入实际经过时间。重设目标保留位置和速度，手势松手可传入速度，减少动态效果
+立即完成。参数是本项目首轮调校值，来源为用户批准方案；Apple公开动效说明仅作行为参考。
+几何继续使用下表的Figma测量，控件不自行改变设计尺寸或管理跨页面资源。
+
+| 动效组件 | 设计依据 | 行为 |
+| --- | --- | --- |
+| `motion::Spring` / `motion::Preset` | 主页2:3、开关109:963、中文键盘280:300；2026-12-11批准方案 | 按压80ms、恢复180ms、选择220ms、布局240ms、页面320ms、键盘300ms；位置和速度连续，调用方逐帧推进 |
+| `motion::mix_color` | 既有主题色及批准的局部颜色过渡 | RGB通道插值，边界钳制，最终值精确 |
+
+依据 [Apple Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
+及 [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/)，
+独立实现临界阻尼解。没有导入Apple私有代码或声称取得系统原始曲线。
+
 文件查看组件（Figma 25:263 / 25:297 / 25:323）：`viewer_panel` 提供324×480、圆角36的内容卡片；
 `viewer_text` 将完整文本按实际字宽折行，面板至少480高并随内容增长；`viewer_image` 按调用方已缩放尺寸居中。
 `ImageBackend` 只接受宿主持有到页面销毁的原生图像描述符，不含固件地址。
