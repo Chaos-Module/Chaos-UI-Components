@@ -1723,12 +1723,12 @@ fn fit_editor_tail(text: &str, size: i32, width: i32, suffix: &[u8]) -> [u8; 128
 /// formats and draws the portion of its value that fits the watch.
 pub unsafe fn keyboard_editor(
     b: &Backend, parent: *mut c_void, editor: KeyboardEditor,
-    committed: &[u8], composing: Option<&[u8]>, dialog_prompt: Option<&[u8]>,
+    committed: &[u8], composing: Option<&[u8]>, dialog_prompt: Option<&[u8]>, dialog_y: i32,
 ) -> bool {
     let Some(end) = committed.iter().position(|&byte| byte == 0) else { return false; };
     let Ok(source) = core::str::from_utf8(&committed[..end]) else { return false; };
     let geometry = match editor {
-        KeyboardEditor::Dialog => (6, 166, 256, 60, 30, 0x1b1b1b, THEME.accent),
+        KeyboardEditor::Dialog => (6, dialog_y, 256, 60, 30, 0x1b1b1b, THEME.accent),
         KeyboardEditor::Mixed => (6, 86, 324, 136, 37, 0x090909, 0x303030),
         KeyboardEditor::Numeric { .. } => (6, 86, 324, 112, 37, 0x070707, 0x303030),
     };
@@ -1845,9 +1845,9 @@ pub unsafe fn numeric_keyboard_panel(
 
 pub unsafe fn keyboard_send_action(
     b: &Backend, images: &ImageBackend, keyboard: &KeyboardBackend,
-    parent: *mut c_void, icon: *const c_void, action: unsafe extern "C" fn(*mut c_void),
+    parent: *mut c_void, y: i32, icon: *const c_void, action: unsafe extern "C" fn(*mut c_void),
 ) {
-    let cap = KeySurface { fill: THEME.accent, edge: THEME.accent, ..KeySurface::cap(270, 166, 60, 60) };
+    let cap = KeySurface { fill: 0x1768e7, edge: 0x1768e7, ..KeySurface::cap(270, y, 60, 60) };
     keyboard_keycap(b, images, keyboard, parent, cap, b"\0", 32, icon, Some(action));
 }
 
