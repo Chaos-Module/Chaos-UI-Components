@@ -24,7 +24,7 @@ end
 function M.switch(lvgl, parent, spec)
   local track = surface(lvgl, parent, {
     w = 78, h = 50, radius = 25,
-    align = { type = lvgl.ALIGN.TOP_LEFT, x_ofs = 232, y_ofs = spec.y },
+    align = { type = lvgl.ALIGN.TOP_LEFT, x_ofs = (spec.screen_w or 336) - 104, y_ofs = spec.y },
   })
   local knob = surface(lvgl, track, { w = 42, h = 42, radius = 21 })
   return function(value)
@@ -38,7 +38,7 @@ function M.switch(lvgl, parent, spec)
 end
 
 function M.press(lvgl, parent, width, height)
-  local inset = width == 336 and height == 80
+  local inset = width >= 336 and height == 80
   local overlay = surface(lvgl, parent, {
     w = inset and 64 or width, h = inset and 64 or height,
     radius = inset and 32 or math.floor(math.min(width, height) / 2),

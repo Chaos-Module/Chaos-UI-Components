@@ -54,6 +54,11 @@ pub struct Theme {
     pub header_h: i32,
 }
 
+#[cfg(feature = "display-432x514")]
+const DISPLAY: (i32, i32) = (432, 514);
+#[cfg(not(feature = "display-432x514"))]
+const DISPLAY: (i32, i32) = (336, 480);
+
 pub const THEME: Theme = Theme {
     bg: 0x000000,
     surface: 0x262626,
@@ -70,13 +75,13 @@ pub const THEME: Theme = Theme {
     font_button: 32,
     font_body: 28,
 
-    screen_w: 336,
-    screen_h: 480,
+    screen_w: DISPLAY.0,
+    screen_h: DISPLAY.1,
     card_x: 6,
-    card_w: 324,
+    card_w: DISPLAY.0 - 12,
     card_radius: 36,
     btn_x: 12,
-    btn_w: 312,
+    btn_w: DISPLAY.0 - 24,
     btn_h: 70,
     sw_w: 78,
     sw_h: 50,
@@ -370,8 +375,8 @@ pub struct KeyboardPlacement {
 }
 
 impl KeyboardPlacement {
-    pub const OPEN: i32 = 166;
-    pub const CLOSED: i32 = 406;
+    pub const OPEN: i32 = THEME.screen_h - TEXT_KEYBOARD_HEIGHT - 65;
+    pub const CLOSED: i32 = THEME.screen_h - 74;
 
     pub fn at(rest_y: i32, panel_y: i32) -> Self {
         let travel = (THEME.screen_h - rest_y).max(1);
@@ -458,8 +463,8 @@ mod transition_tests {
             assert!((0..=12).contains(&frame.editor_y));
             previous = frame.composer_y;
         }
-        assert_eq!(KeyboardPlacement::at(rest, 0).composer_y, 166);
-        assert_eq!(KeyboardPlacement::at(rest, 500).composer_y, 406);
+        assert_eq!(KeyboardPlacement::at(rest, 0).composer_y, rest - 65);
+        assert_eq!(KeyboardPlacement::at(rest, THEME.screen_h + 20).composer_y, THEME.screen_h - 74);
         let mut spring = motion::Spring::new(0);
         spring.retarget(TEXT_KEYBOARD_HEIGHT * motion::ONE, motion::Preset::Keyboard, motion::Mode::Full);
         let panel = KeyboardReveal::at(rest, spring.advance(96)).panel_y;
@@ -675,7 +680,7 @@ pub unsafe fn viewer_text(b: &Backend, parent: *mut c_void, y: i32, text: &[u8])
     let surface = viewer_panel(b, parent, y, height);
     if !surface.is_null() {
         let text = label(b, surface, LabelSpec {text:&wrapped.bytes, size:24, x:20, y:20, ..Default::default()});
-        if !text.is_null() { (b.object_set_size)(text, 284, height - 40); }
+        if !text.is_null() { (b.object_set_size)(text, INFO_CARD_WIDTH, height - 40); }
     }
     (surface, height)
 }
@@ -693,7 +698,7 @@ pub unsafe fn viewer_image(b: &Backend, images: &ImageBackend, parent: *mut c_vo
 /// exported trash glyphs and a single explicit destructive confirmation.
 pub unsafe fn delete_confirmation(b: &Backend, images: &ImageBackend, parent: *mut c_void,
     small: *const c_void, large: *const c_void, on_confirm: Option<unsafe extern "C" fn(*mut c_void)>) {
-    let button = card(b, parent, CardSpec {x:258,y:6,w:72,h:72});
+    let button = card(b, parent, CardSpec {x:THEME.screen_w - 78,y:6,w:72,h:72});
     if !button.is_null() {
         (b.object_set_radius)(button,36); (b.object_set_bg)(button,THEME.danger);
         (b.object_clear_flag)(button, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
@@ -744,13 +749,13 @@ unsafe fn toggle_card_at_height(
     let switch = if surface.is_null() {
         None
     } else {
-        Some(switch_geometry(b, surface, 228, (height - 46) / 2, on, 76, 46, 36, 5))
+        Some(switch_geometry(b, surface, THEME.card_w - 96, (height - 46) / 2, on, 76, 46, 36, 5))
     };
     ToggleCard { surface, switch }
 }
 
 pub const RADIO_CARD_STEP: i32 = 116;
-const RADIO_TEXT_WIDTH:i32=236; // 20px padding + 12px gap + 36px indicator.
+const RADIO_TEXT_WIDTH:i32=THEME.card_w - 88; // 20px padding + 12px gap + 36px indicator.
 
 /// Keep the same text width in both states so selecting a row never reflows it.
 pub fn radio_card_height(title:&[u8])->i32 {
@@ -976,7 +981,7 @@ pub fn info_card_height(lines:u16)->i32 {
     61+37*i32::from(lines)+if lines==1 {14}else{20}
 }
 
-const INFO_CARD_WIDTH: i32 = 284;
+const INFO_CARD_WIDTH: i32 = THEME.card_w - 40;
 const INFO_TITLE_SIZE: i32 = 32;
 const INFO_VALUE_SIZE: i32 = 28;
 const INFO_TITLE_LINE: i32 = 42;
@@ -1325,6 +1330,18 @@ pub unsafe fn header_title_offset(b: &Backend, title: *mut c_void, x: i32) {
 mod wrapping_tests {
     use super::*;
     #[test]
+    fn display_preserves_design_margins_and_control_sizes() {
+        let expected = if cfg!(feature = "display-432x514") {
+            (432, 514, 420, 380, 408)
+        } else {
+            (336, 480, 324, 284, 312)
+        };
+        assert_eq!((THEME.screen_w, THEME.screen_h, CardSpec::at(6, 92, 112).w,
+                    INFO_CARD_WIDTH, THEME.btn_w), expected);
+        assert_eq!((THEME.header_h, THEME.card_radius, THEME.font_title), (80, 36, 32));
+        assert_eq!(RADIO_TEXT_WIDTH + 12 + 36 + 40, THEME.card_w);
+    }
+    #[test]
     fn radio_titles_grow_without_clipping_or_using_indicator_space() {
         for title in ["小米手环10 Pro 陶瓷版", "小米手环11 Pro 陶瓷版", "MMMMMMMMMMMMMMMMMMMM"] {
             let input=std::format!("{title}\0");
@@ -1370,8 +1387,12 @@ mod wrapping_tests {
         assert_eq!(wrapped.bytes.iter().filter(|&&byte| byte == b'W').count(), INFO_CARD_TEXT_BYTES);
         let wrapped = wrap_card_text(b"p67-long-file-name-with-a-complete-extension.txt\0", INFO_TITLE_SIZE).unwrap();
         let end = wrapped.bytes.iter().position(|&byte| byte == 0).unwrap();
-        assert_eq!(core::str::from_utf8(&wrapped.bytes[..end]).unwrap(),
-            "p67-long-file-\nname-with-a-\ncomplete-\nextension.txt");
+        let expected = match INFO_CARD_WIDTH {
+            284 => "p67-long-file-\nname-with-a-\ncomplete-\nextension.txt",
+            380 => "p67-long-file-name-\nwith-a-complete-\nextension.txt",
+            _ => panic!("missing width fixture"),
+        };
+        assert_eq!(core::str::from_utf8(&wrapped.bytes[..end]).unwrap(), expected);
     }
     #[test]
     fn device_names_have_two_word_preserving_lines_and_safe_bottom_padding() {
@@ -2352,7 +2373,7 @@ pub unsafe fn home_readout_card(b:&Backend,overlay:&OverlayBackend,parent:*mut c
     if surface.is_null() {return CardReadout {value:surface,progress:surface};}
     label(b,surface,LabelSpec {text:title,size:32,color:THEME.text,x:20,y:14,centered:false});
     card_readout(overlay,surface,ReadoutSpec {x:20,y:61,
-        progress:if progress {Some((20,103,284,13))}else{None}})
+        progress:if progress {Some((20,103,INFO_CARD_WIDTH,13))}else{None}})
 }
 
 /// floor(used * 100 / total), without overflow or a target-specific u64 divide
@@ -2487,11 +2508,11 @@ pub unsafe fn fixed_text_panel(b:&Backend,parent:*mut c_void,y:i32,height:i32,te
     let viewport=(b.object_create)(panel);
     if viewport.is_null() {return panel;}
     (b.object_flatten)(viewport);(b.object_set_bg)(viewport,THEME.surface);
-    (b.object_set_size)(viewport,284,height-28);
+    (b.object_set_size)(viewport,INFO_CARD_WIDTH,height-28);
     (b.object_align)(viewport,ALIGN_TOP_LEFT,20,14);
     (b.object_clear_flag)(viewport,FLAG_SCROLLABLE|FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
     let value=label(b,viewport,LabelSpec {text,size:20,x:0,y:0,..Default::default()});
-    if !value.is_null() {(b.object_set_size)(value,284,height-28);}
+    if !value.is_null() {(b.object_set_size)(value,INFO_CARD_WIDTH,height-28);}
     panel
 }
 /// Two independently clickable, centered pill buttons (Figma85:50/56).

@@ -7,3 +7,6 @@ description = "Chaos shared UI components for native modules"
 
 [lib]
 crate-type = ["rlib"]
+
+[features]
+display-432x514 = []
