@@ -1263,21 +1263,6 @@ pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut 
 /// Height of the full-screen text toolbar's black-to-transparent backdrop.
 pub const SCROLLING_HEADER_HEIGHT: i32 = 102;
 
-pub unsafe fn header_more(b: &Backend, parent: *mut c_void) {
-    let surface = card(b, parent, CardSpec { x: 258, y: 6, w: 72, h: 72 });
-    if surface.is_null() {
-        return;
-    }
-    (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
-    for x in [19, 32, 45] {
-        let dot = (b.object_create)(surface);
-        if !dot.is_null() {
-            style_radio_circle(b, dot, 8, THEME.text);
-            (b.object_align)(dot, ALIGN_TOP_LEFT, x, 32);
-        }
-    }
-}
-
 /// The caller places this parent above the viewport and below the controls.
 /// The asset is decorative and never owns the page's scroll or tap events.
 pub unsafe fn scrolling_header_fade(
