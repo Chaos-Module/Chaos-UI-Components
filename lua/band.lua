@@ -8,6 +8,15 @@ return function(lv, profile, asset)
   local function round(x) return floor(x+0.5) end
   local function clamp(t) return max(0,min(1,t)) end
   local function alpha(t) return lv.OPA(round(clamp(t)*100)) end
+  -- Preserve the source palette. On RGB565 the nearest independent channel
+  -- levels give #262626 a magenta tint. Pair the green level with R and B.
+  local neutral565={
+    [0x262626]=0x282828, [0x343434]=0x313131, [0x555555]=0x525252,
+    [0xa8a8a8]=0xa5a5a5, [0xd9d9d9]=0xd6d6d6,
+  }
+  local function tone(color)
+    return profile.pixelFormat=="RGB565" and neutral565[color] or color
+  end
   local function passive(n)
     n:clear_flag(lv.FLAG.SCROLLABLE)
     n:clear_flag(lv.FLAG.CLICKABLE)
@@ -15,13 +24,13 @@ return function(lv, profile, asset)
   end
   local function box(p,x,y,width,height,fill,r)
     return passive(lv.Object(p,{
-      x=x,y=y,w=width,h=height,bg_color=fill or 0,bg_opa=alpha(fill and 1 or 0),
+      x=x,y=y,w=width,h=height,bg_color=tone(fill or 0),bg_opa=alpha(fill and 1 or 0),
       pad_all=0,radius=r or 0,outline_width=0,border_width=0,shadow_width=0,
     }))
   end
   local function label(p,x,y,value,pt,color,center)
     if not fonts[pt] then fonts[pt]=lv.Font(profile.font,pt) end
-    local style={text=value,text_font=fonts[pt],text_color=color or 0xffffff,
+    local style={text=value,text_font=fonts[pt],text_color=tone(color or 0xffffff),
       pad_all=0,border_width=0,shadow_width=0,outline_width=0}
     if center then
       style.align={type=lv.ALIGN.CENTER,x_ofs=x,y_ofs=y}
@@ -75,7 +84,7 @@ return function(lv, profile, asset)
     local function draw(t)
       t=clamp(t)
       if t==1 then fixed:clear_flag(lv.FLAG.HIDDEN) else fixed:add_flag(lv.FLAG.HIDDEN) end
-      rail:set{bg_color=round(85-49*t)*65536+round(85+35*t)*256+round(85+160*t)}
+      rail:set{bg_color=tone(round(85-49*t)*65536+round(85+35*t)*256+round(85+160*t))}
       dot:set{x=3+round(t*20)}
     end
     draw(on and 1 or 0)
@@ -104,7 +113,7 @@ return function(lv, profile, asset)
       local card=box(content,7,y,w-14,height,not row.group and (row.color or 0x262626) or nil,24)
       local item={node=card,y=y,h=height,row=row}
       list.items[i]=item
-      label(card,15,row.sub and 15 or (row.group and 13 or 25),row.title,22)
+      label(card,15,row.sub and 16 or (row.group and 13 or 25),row.title,22)
       if row.sub then item.detail=label(card,15,50,row.sub,19,0xa8a8a8) end
       if row.meter then
         local track=box(card,15,80,169,9,0x484848,5)
@@ -142,12 +151,12 @@ return function(lv, profile, asset)
   end
   function M.highlight(item,value)
     local color=item.row.color or 0x262626
-    item.node:set{bg_color=value and (item.row.color and 0x565656 or 0x414141) or color}
+    item.node:set{bg_color=tone(value and (item.row.color and 0x555555 or 0x414141) or color)}
   end
   function M.reveal(parent,item,scroll)
     local y=item.y-round(scroll)
     local card=box(parent,7,y,w-14,item.h,0x262626,24)
-    local text=label(card,15,15,item.row.title,22)
+    local text=label(card,15,16,item.row.title,22)
     local sub=label(card,15,50,item.row.sub,19,0xa8a8a8)
     return function(t)
       local u=clamp(t)
@@ -182,7 +191,7 @@ return function(lv, profile, asset)
         local x=round(3+(j-1)*72+(r-1)*36)
         local y=(r-1)*61
         local key=box(keys,x,y,66,66,0x262626,33)
-        key:set{border_width=3,border_color=0x343434}
+        key:set{border_width=3,border_color=tone(0x343434)}
         local c=row:sub(j,j)
         caps[#caps+1]={x=x,y=y,c=c,text=label(key,0,0,c,31,nil,true)}
       end
