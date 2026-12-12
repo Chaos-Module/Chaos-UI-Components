@@ -2389,3 +2389,63 @@ pub unsafe fn action_pair(b:&Backend,parent:*mut c_void,y:i32,left:&[u8],right:&
     [button_with_font(b,parent,ButtonSpec {x:6,y,w:157,h:74,kind:ButtonKind::Secondary,text:left},32,on_left),
      button_with_font(b,parent,ButtonSpec {x:173,y,w:157,h:74,kind:ButtonKind::Secondary,text:right},32,on_right)]
 }
+
+/// Figma 80:1363. One lower switch or two mutually exclusive choices.
+/// Strings are borrowed NUL-terminated UTF-8. Callbacks belong to the page.
+pub struct Preference<'a> {
+    pub title: &'a [u8],
+    pub detail: &'a [u8],
+    pub first: &'a [u8],
+    pub second: Option<&'a [u8]>,
+    pub selected: bool,
+    pub click: [unsafe extern "C" fn(*mut c_void); 2],
+}
+
+pub unsafe fn preference_card(
+    b: &Backend, parent: *mut c_void, y: i32, p: Preference<'_>,
+) -> Option<(*mut c_void, i32)> {
+    let choices = p.second.is_some();
+    let lines = 1 + p.detail.iter().filter(|&&c| c == b'\n').count();
+    let (height, start) = match (choices, lines) {
+        (true, 1) => (250, 105),
+        (false, 2) => (229, 141),
+        (false, 3) => (282, 184),
+        _ => return None,
+    };
+    let surface = card(b, parent, CardSpec::at(6, y, height));
+    if surface.is_null() { return None; }
+    (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+    label(b, surface, LabelSpec { text:p.title, size:if choices {30} else {32},
+        x:20, y:14, ..Default::default() });
+    label(b, surface, LabelSpec { text:p.detail, size:28, color:THEME.text_dim,
+        x:20, y:if choices {58} else {61}, ..Default::default() });
+    if let Some(second) = p.second {
+        for (i, text) in [p.first, second].into_iter().enumerate() {
+            let row = card(b, surface, CardSpec::at(0, start + 64 * i as i32, 64));
+            if row.is_null() { return None; }
+            (b.object_add_flag)(row, FLAG_CLICKABLE);
+            (b.object_on_click)(row, p.click[i]);
+            let legend = label(b, row, LabelSpec {text, size:32, x:81, y:14, ..Default::default()});
+            if !legend.is_null() { (b.object_clear_flag)(legend, FLAG_CLICKABLE); }
+            let mark = (b.object_create)(row);
+            if mark.is_null() { return None; }
+            let checked = p.selected == (i == 1);
+            style_radio_circle(b, mark, 36, if checked {THEME.accent} else {THEME.surface_alt});
+            (b.object_align)(mark, ALIGN_TOP_LEFT, 20, 17);
+            if checked {
+                // Draw the check without relying on a firmware symbol font.
+                for x in 0..17 {
+                    let dot = (b.object_create)(mark);
+                    if dot.is_null() { return None; }
+                    style_radio_circle(b, dot, 3, THEME.text);
+                    (b.object_align)(dot, ALIGN_TOP_LEFT, 9+x, 22-(x-5i32).abs());
+                }
+            }
+        }
+    } else {
+        let row = compact_toggle_card(b, surface, start, p.first, p.selected, Some(p.click[0]));
+        if row.surface.is_null() { return None; }
+        (b.object_align)(row.surface, ALIGN_TOP_LEFT, 0, start);
+    }
+    Some((surface, height))
+}
