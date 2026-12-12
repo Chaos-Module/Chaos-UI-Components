@@ -1656,6 +1656,9 @@ fn keyboard_thumb_keeps_design_size_and_recoils_at_both_ends() {
         assert_eq!(keyboard_thumb(content, i32::MAX, false), Some((64,16)));
     }
 }
+pub const KEYBOARD_CANDIDATE_TOGGLE: u16 = 136;
+pub const KEYBOARD_CANDIDATE_PREVIOUS: u16 = 137;
+pub const KEYBOARD_CANDIDATE_NEXT: u16 = 138;
 pub const KEYBOARD_CANDIDATE_BASE:u16=256;
 pub const KEYBOARD_CANDIDATES:usize=12;
 
@@ -2025,6 +2028,81 @@ pub unsafe fn keyboard_panel_stateful(
     root
 }
 
+/// The picker reuses the keyboard footprint. The provider owns the ranking,
+/// strings, paging and commit actions.
+pub unsafe fn keyboard_candidate_page(
+    b: &Backend, images: &ImageBackend, scroll: &KeyboardBackend,
+    parent: *mut c_void, y: i32, candidates: &[&[u8]], previous: bool, next: bool,
+    configure_list: unsafe fn(*mut c_void),
+    mut callback: impl FnMut(u16) -> Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    let root = keyboard_root(b, parent, y, TEXT_KEYBOARD_HEIGHT);
+    if root.is_null() { return root; }
+    for (column, (title, key, enabled)) in [
+        ("上一组\0", KEYBOARD_CANDIDATE_PREVIOUS, previous),
+        ("收起\0", KEYBOARD_CANDIDATE_TOGGLE, true),
+        ("下一组\0", KEYBOARD_CANDIDATE_NEXT, next),
+    ].into_iter().enumerate() {
+        let cap = KeySurface::cap(6 + column as i32 * 109, 0, 106, CONTROL_HEIGHT);
+        if enabled {
+            keyboard_keycap(b, images, scroll, root, cap, title.as_bytes(), 24,
+                core::ptr::null(), callback(key));
+        } else {
+            let (item, _) = cap.draw(b, root);
+            if item.is_null() { continue; }
+            let text = label(b, item, LabelSpec { text: title.as_bytes(), size: 24,
+                color: THEME.text_faint, ..Default::default() });
+            if !text.is_null() { (b.object_align)(text, ALIGN_CENTER, 0, 0); }
+        }
+    }
+    let list = page_content(b, root);
+    if list.is_null() { return root; }
+    (b.object_align)(list, ALIGN_TOP_LEFT, 6, 66);
+    (b.object_set_size)(list, 324, KEY_VIEW_HEIGHT);
+    configure_list(list);
+    let mut row = CandidateRow::default();
+    for (index, word) in candidates.iter().take(KEYBOARD_CANDIDATES).enumerate() {
+        let Some(text) = wrap_text(word, 10) else { continue; };
+        let count = core::str::from_utf8(word.strip_suffix(b"\0").unwrap_or(word))
+            .map_or(1, |s| s.chars().count());
+        let cap = row.place(count, text.lines);
+        keyboard_keycap(b, images, scroll, list, cap, text.as_bytes(), 28,
+            core::ptr::null(), callback(KEYBOARD_CANDIDATE_BASE + index as u16));
+    }
+    root
+}
+
+#[derive(Default)]
+struct CandidateRow { x: i32, y: i32 }
+
+impl CandidateRow {
+    fn place(&mut self, glyphs: usize, lines: u16) -> KeySurface {
+        let columns = ((glyphs.min(10) as i32 * 28 + 24 + 81) / 82).clamp(1, 4);
+        let width = 82 * columns - 4;
+        if self.x + width > 324 {
+            self.y += 58;
+            self.x = 0;
+        }
+        let extra = (i32::from(lines) - 1).max(0) * 40;
+        let cap = KeySurface { radius: 27, ..KeySurface::cap(self.x, self.y, width, 54 + extra) };
+        self.x += 82 * columns;
+        self.y += extra;
+        cap
+    }
+}
+
+#[test]
+fn candidates_fit_twelve_singles_and_wrap_full_phrases() {
+    let mut row = CandidateRow::default();
+    for index in 0..12 {
+        let cap = row.place(1, 1);
+        assert_eq!((cap.x,cap.y,cap.width,cap.height), (index % 4 * 82,index / 4 * 58,78,54));
+    }
+    let phrase = row.place(16, 2);
+    assert_eq!((phrase.x,phrase.y,phrase.width,phrase.height), (0,174,324,94));
+    assert_eq!(row.place(2, 1).y, 272);
+}
+
 unsafe fn keyboard_candidate_strip(
     b: &Backend, images: &ImageBackend, scroll: &KeyboardBackend, parent: *mut c_void,
     candidates: &[&[u8]], icons: KeyboardIcons,
@@ -2038,12 +2116,26 @@ unsafe fn keyboard_candidate_strip(
     if viewport.is_null() { return viewport; }
     (b.object_flatten)(viewport);
     (b.object_set_size)(viewport, 152, 56);
-    (b.object_align)(viewport, ALIGN_TOP_LEFT, 8, 2);
+    (b.object_align)(viewport, ALIGN_TOP_LEFT, 3, 2);
     (b.object_clear_flag)(viewport, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     (b.object_add_flag)(viewport, FLAG_SCROLLABLE);
     (scroll.horizontal_scroll)(viewport);
-    let arrow = (images.create)(capsule, icons.candidates);
-    if !arrow.is_null() { (b.object_align)(arrow, ALIGN_TOP_LEFT, 155, 16); }
+    if !candidates.is_empty() {
+        // Keep the arrow fixed and its touch area outside the scrolling words.
+        let expand = (b.object_create)(capsule);
+        if !expand.is_null() {
+            (b.object_flatten)(expand);
+            (b.object_clear_flag)(expand, FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
+            (b.object_set_size)(expand, 37, CONTROL_HEIGHT);
+            (b.object_align)(expand, ALIGN_TOP_LEFT, 155, 0);
+            let arrow = (images.create)(expand, icons.candidates);
+            if !arrow.is_null() { (b.object_align)(arrow, ALIGN_TOP_LEFT, 0, 16); }
+            if let Some(cb) = callback(KEYBOARD_CANDIDATE_TOGGLE) {
+                bind_card_click(b, expand, cb);
+                (scroll.key_feedback)(expand, core::ptr::null_mut());
+            }
+        }
+    }
     let area = (b.object_create)(viewport);
     if area.is_null() { return core::ptr::null_mut(); }
     (b.object_flatten)(area);
