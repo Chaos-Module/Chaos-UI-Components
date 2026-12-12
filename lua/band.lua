@@ -150,5 +150,80 @@ return function(lv, profile, asset)
       sub:set{text_opa=alpha(1-u*2)}
     end
   end
+  -- Lower keyboard has its own horizontal strip. Page swipes start above it.
+  function M.keyboard(parent)
+    label(parent,9,103,"需要什么帮助？",21)
+    local edit=box(parent,7,141,142,49,0x262626,25)
+    edit:set{border_color=0x2478f5,border_width=2}
+    local value=label(edit,0,0,"查看设备状态",19,nil,true)
+    image(parent,"send",156,141)
+    label(box(parent,7,202,50,40,0x262626,20),0,0,"中",21,nil,true)
+    label(box(parent,65,202,82,40,0x262626,20),0,0,"123",21,nil,true)
+    local backspace=box(parent,155,202,50,40,0x262626,20)
+    image(backspace,"backspace",11,7)
+    local strip=box(parent,7,250,198,46,0x262626,23)
+    local suggestions={}
+    for i,c in ipairs({"设","备","端"}) do
+      suggestions[i]=label(strip,(i-1)*50-69,0,c,24,nil,true)
+    end
+    image(strip,"expand",163,14)
+    local area=box(parent,0,306,w,188,nil)
+    local keys=box(area,0,0,719,188,nil)
+    local caps={}
+    for r,row in ipairs({"QWERTYUIOP","ASDFGHJKL","ZXCVBNM"}) do
+      for j=1,#row do
+        local x=round(3+(j-1)*72+(r-1)*36)
+        local y=(r-1)*61
+        local key=box(keys,x,y,66,66,0x262626,33)
+        key:set{border_width=3,border_color=0x343434}
+        local c=row:sub(j,j)
+        caps[#caps+1]={x=x,y=y,c=c,text=label(key,0,0,c,31,nil,true)}
+      end
+    end
+    image(parent,"rail",63,502)
+    local mark=image(parent,"thumb",63,502)
+    local text,offset,symbols,more="",0,false,false
+    local function append(c)
+      text=(text..c):sub(-6)
+      value:set{text=text}
+    end
+    local kb={limit=719-w}
+    function kb.move(pos)
+      offset=round(clamp(pos/kb.limit)*kb.limit)
+      keys:set{x=-offset}
+      local t=offset/kb.limit
+      mark:set{x=63+round(61*t),y=502+round(11*t*(1-t))}
+    end
+    function kb.tap(x,y)
+      if y>=306 and y<494 then
+        for _,cap in ipairs(caps) do
+          local dx,dy=x+offset-cap.x-33,y-306-cap.y-33
+          if dx*dx+dy*dy<=33*33 then append(cap.c) return end
+        end
+      elseif y>=202 and y<242 then
+        if x>=155 then
+          text=text:sub(1,-2)
+          value:set{text=text}
+        else
+          symbols=x>=65
+          local layout=symbols and "1234567890+-*/=()[]!?,.:;#" or "QWERTYUIOPASDFGHJKLZXCVBNM"
+          for i,cap in ipairs(caps) do
+            cap.c=layout:sub(i,i)
+            cap.text:set{text=cap.c}
+          end
+        end
+      elseif y>=250 and y<296 then
+        local group=more and {"设","配","置"} or {"设","备","端"}
+        if x>=160 then
+          more=not more
+          for i,c in ipairs(more and {"设","配","置"} or {"设","备","端"}) do suggestions[i]:set{text=c} end
+        else
+          value:set{text=group[1+min(2,floor(max(x-7,0)/50))]}
+          text=""
+        end
+      end
+    end
+    return kb
+  end
   return M
 end
