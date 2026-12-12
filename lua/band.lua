@@ -38,7 +38,14 @@ return function(lv, profile, asset)
   function M.root()
     local root=box(nil,0,0,w,h,0)
     root:add_flag(lv.FLAG.CLICKABLE)
+    -- Retain long-press for the system face picker. A scrollable viewport
+    -- without chaining owns the drag even at the end of a list.
     root:add_flag(lv.FLAG.EVENT_BUBBLE)
+    root:add_flag(lv.FLAG.SCROLLABLE)
+    for _,flag in ipairs({"GESTURE_BUBBLE","SCROLL_CHAIN","SCROLL_CHAIN_HOR",
+                          "SCROLL_CHAIN_VER","SCROLL_ELASTIC","SCROLL_MOMENTUM"}) do
+      if lv.FLAG[flag] then root:clear_flag(lv.FLAG[flag]) end
+    end
     return root
   end
   function M.surface(parent)
