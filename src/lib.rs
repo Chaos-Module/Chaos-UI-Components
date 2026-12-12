@@ -533,32 +533,6 @@ impl PageReveal {
     }
 }
 
-/// Small vertical displacement for a page or its scrolling body.
-pub struct PageHandoff {
-    offset_y: i32,
-}
-
-impl PageHandoff {
-    pub fn at(fraction: i32) -> Self {
-        let t = fraction.clamp(0, motion::ONE);
-        let edge = t.min(motion::ONE - t) * 2;
-        let travel = if t >= motion::ONE / 2 { 24 } else { -14 };
-        Self {
-            offset_y: (travel * edge + motion::ONE / 2).div_euclid(motion::ONE),
-        }
-    }
-
-    pub unsafe fn draw(&self, b: &Backend, surface: *mut c_void) {
-        (b.object_align)(surface, ALIGN_TOP_LEFT, 0, self.offset_y);
-    }
-
-    pub unsafe fn draw_content(&self, b: &Backend, content: *mut c_void) {
-        (b.object_align)(content, ALIGN_TOP_LEFT, 0, THEME.header_h + self.offset_y);
-    }
-}
-
-/// Paint a horizontal transition on a screen's full-page surface. Position
-/// uses Q15 pixels so the caller can step it with the shared spring.
 pub unsafe fn page_slide_x(b: &Backend, surface: *mut c_void, position: i32) {
     let x = position.saturating_add(motion::ONE / 2).div_euclid(motion::ONE);
     (b.object_align)(surface, ALIGN_TOP_LEFT, x, 0);
