@@ -68,6 +68,7 @@ Chaos 原生模块共用的 UI 组件库。卡片、设置行、按钮、开关�
 | `ActionCard` | Figma主页2:168：324×106、圆角36、#262626；32px白字，距左20px、垂直居中；工具列表间距8px |
 | `wrapping_action_card` | 复用 Figma 行动卡 2:168 的字号、宽度和左右间距 | 长标题按正文宽度换行，卡片按实际行数增高，下一行跟随卡片高度。 |
 | `SectionHeading` / `ListSpacer` | Figma主页2:230、2:3：分组标题32px、白色、左20px；最后卡片下方留白20px，归滚动列表所有 |
+| `identity_stack` | P65 手动版设备信息页。原生布局契约见主仓 tests/run_p65_stock_module_checks.py，居中标志 −96，三行文字 0、50、100。 |
 | `layout_selector` | P67 控制按钮样式 85:363。沿用原 Chaos S541 288×96 外框、三个 83×83 点击区和 96px 节距。图标由共享形状组成，无固件位图。 |
 | `ToggleCard` / `toggle_card` | 插件二级页 Figma130:957：324×106，文字x20居中；开关76×46、滑块36、边距5；整卡点击，8px卡片间距 |
 | `action_card_with_height` / `compact_toggle_card` | ChaosConnect 2:208 与 App 权限 7:370。授权动作卡高 70 px，启用卡高 74 px，宽 324 px、圆角 36 px。启用卡复用 76×46 px 开关，轨道位于 x228、y14。 |

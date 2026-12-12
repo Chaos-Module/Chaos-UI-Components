@@ -54,7 +54,19 @@ pub struct Theme {
     pub header_h: i32,
 }
 
+#[cfg(not(feature = "display-432x514"))]
+pub const THEME: Theme = BASE_THEME;
+#[cfg(feature = "display-432x514")]
 pub const THEME: Theme = Theme {
+    screen_w: 432, screen_h: 514,
+    card_w: 432 - 2 * BASE_THEME.card_x,
+    btn_w: 432 - 2 * BASE_THEME.btn_x,
+    ..BASE_THEME
+};
+mod identity;
+pub use identity::{identity_stack, IdentityBackend};
+
+const BASE_THEME: Theme = Theme {
     bg: 0x000000,
     surface: 0x262626,
     surface_alt: 0x3A3A3C,
@@ -459,7 +471,7 @@ mod transition_tests {
             previous = frame.composer_y;
         }
         assert_eq!(KeyboardPlacement::at(rest, 0).composer_y, 166);
-        assert_eq!(KeyboardPlacement::at(rest, 500).composer_y, 406);
+        assert_eq!(KeyboardPlacement::at(rest, THEME.screen_h + 20).composer_y, 406);
         let mut spring = motion::Spring::new(0);
         spring.retarget(TEXT_KEYBOARD_HEIGHT * motion::ONE, motion::Preset::Keyboard, motion::Mode::Full);
         let panel = KeyboardReveal::at(rest, spring.advance(96)).panel_y;
