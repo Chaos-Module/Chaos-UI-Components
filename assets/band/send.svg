@@ -1,0 +1,17 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="49" height="49" viewBox="0 0 49 49" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="&#229;&#143;&#145;&#233;&#128;&#129;">
+<path id="Vector" d="M24.5 49C38.031 49 49 38.031 49 24.5C49 10.969 38.031 0 24.5 0C10.969 0 0 10.969 0 24.5C0 38.031 10.969 49 24.5 49Z" fill="url(#paint0_radial_0_155)"/>
+<path id="Vector_2" d="M24.5 49C38.0313 49 49 38.0313 49 24.5C49 10.9686 38.0313 0 24.5 0C10.9686 0 0 10.9686 0 24.5C0 38.0313 10.9686 49 24.5 49ZM24.5 2.45C36.6781 2.45 46.55 12.3219 46.55 24.5C46.55 36.6781 36.6781 46.55 24.5 46.55C12.3219 46.55 2.45 36.6781 2.45 24.5C2.45 12.3219 12.3219 2.45 24.5 2.45Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint1_radial_0_155)"/>
+<path id="Vector_3" d="M25.8721 15.0509C25.1143 14.2938 23.886 14.2938 23.129 15.0509L15.8141 22.3657C15.057 23.1228 15.057 24.3511 15.8141 25.1081C16.572 25.866 17.7994 25.866 18.5573 25.1081L22.5606 21.1048V32.5724C22.5606 33.6439 23.4287 34.512 24.5001 34.512C25.5716 34.512 26.4397 33.6439 26.4397 32.5724V21.1048L30.443 25.1081C31.2009 25.866 32.4292 25.866 33.1862 25.1081C33.9441 24.3511 33.9441 23.1228 33.1862 22.3657L25.8721 15.0509Z" fill="white"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_155" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(24.5 24.5) rotate(-180) scale(24.5)">
+<stop stop-color="#0D6EFF"/>
+<stop offset="1" stop-color="#0D6EFF" stop-opacity="0.8"/>
+</radialGradient>
+<radialGradient id="paint1_radial_0_155" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(24.5 24.5) rotate(-180) scale(24.5)">
+<stop stop-color="#0D6EFF"/>
+<stop offset="1" stop-color="#0D6EFF" stop-opacity="0.8"/>
+</radialGradient>
+</defs>
+</svg>
