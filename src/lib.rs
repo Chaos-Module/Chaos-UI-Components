@@ -301,15 +301,72 @@ impl PagePush {
         }
     }
 
-    /// Adjacent pages have equal weight and move without a depth shadow.
-    pub fn pagination(fraction: i32) -> Self {
-        let t = fraction.clamp(0, motion::ONE);
-        let foreground_x = (THEME.screen_w * (motion::ONE - t) + motion::ONE / 2) / motion::ONE;
-        Self { background_x: foreground_x - THEME.screen_w, foreground_x, shade: 0 }
-    }
-
     pub unsafe fn place(b: &Backend, surface: *mut c_void, x: i32) {
         (b.object_align)(surface, ALIGN_TOP_LEFT, x, 0);
+    }
+}
+
+/// Two peer pages on a vertical track beneath their shared header.
+pub struct PageStep {
+    pub previous_y: i32,
+    pub next_y: i32,
+}
+
+impl PageStep {
+    pub fn at(fraction: i32) -> Self {
+        let t = fraction.clamp(0, motion::ONE);
+        let between_pages = 4 * (t * (motion::ONE - t) / motion::ONE);
+        let page_gap = (8 * between_pages + motion::ONE / 2) / motion::ONE;
+        let distance = THEME.screen_h - THEME.header_h + page_gap;
+        let next_y = (distance * (motion::ONE - t) + motion::ONE / 2) / motion::ONE;
+        Self { previous_y: next_y - distance, next_y }
+    }
+}
+
+/// Coordinates a bottom keyboard with the editor above it.
+pub struct KeyboardReveal {
+    pub panel_y: i32,
+    pub editor_shade: u8,
+}
+
+impl KeyboardReveal {
+    pub fn at(rest_y: i32, offset: i32) -> Self {
+        let rest_y = rest_y.clamp(THEME.header_h, THEME.screen_h);
+        let travel = (THEME.screen_h - rest_y) * motion::ONE;
+        let offset = offset.clamp(0, travel);
+        let fade = (offset - travel / 3).max(0);
+        let editor_shade = (144 * fade / (travel - travel / 3).max(1)) as u8;
+        Self { panel_y: rest_y + (offset + motion::ONE / 2) / motion::ONE, editor_shade }
+    }
+}
+
+#[cfg(test)]
+mod transition_tests {
+    use super::*;
+
+    #[test]
+    fn vertical_page_step_uses_the_body_height_and_closes_the_gap() {
+        let height = THEME.screen_h - THEME.header_h;
+        let start = PageStep::at(0);
+        let middle = PageStep::at(motion::ONE / 2);
+        let end = PageStep::at(motion::ONE);
+        assert_eq!((start.previous_y, start.next_y), (0, height));
+        assert_eq!((middle.previous_y, middle.next_y), (-(height + 8) / 2, (height + 8) / 2));
+        assert_eq!((end.previous_y, end.next_y), (-height, 0));
+    }
+
+    #[test]
+    fn both_keyboards_reveal_their_editor_while_rising() {
+        for rest_y in [THEME.screen_h - 196, THEME.screen_h - NUMERIC_KEYBOARD_HEIGHT] {
+            let travel = (THEME.screen_h - rest_y) * motion::ONE;
+            let closed = KeyboardReveal::at(rest_y, travel);
+            let middle = KeyboardReveal::at(rest_y, travel / 2);
+            let open = KeyboardReveal::at(rest_y, 0);
+            assert_eq!((closed.panel_y, closed.editor_shade), (THEME.screen_h, 144));
+            assert!(rest_y < middle.panel_y && middle.panel_y < THEME.screen_h);
+            assert!(0 < middle.editor_shade && middle.editor_shade < closed.editor_shade);
+            assert_eq!((open.panel_y, open.editor_shade), (rest_y, 0));
+        }
     }
 }
 
