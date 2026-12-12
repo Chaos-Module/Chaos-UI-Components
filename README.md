@@ -20,7 +20,7 @@
 | `page_slide_x` / `RetainedInfoCard` | 主页2:3、工具列表7:673、删除确认40:423 | 页面沿横向滑入，归位后沿用原布局。列表可在原卡片上更新换行文字与高度 |
 | `CardTransition` | 工具列表7:673、模块详情130:957 | 原生信息卡连接列表与详情，标题区保持固定；宿主提供滚动坐标、遮罩透明度和动画进度 |
 | `PagePush` | 主页2:3、设置2:80、工具列表7:673 | 旧页向左退入背景，新页从右侧覆盖。两页共用同一进度，返回沿原轨迹 |
-| `PageStep` | 设置2:80的内容视口、文件管理列表和预览；[Apple Scroll views](https://developer.apple.com/design/human-interface-guidelines/scroll-views) | 同级页面纵向归位，页头固定，过渡中的页间距沿用列表行间距 |
+| `PageStep` | 设置2:80的内容视口、文件管理列表和预览；[Apple Scroll views](https://developer.apple.com/design/human-interface-guidelines/scroll-views) | 两页以不同距离短移，内容交界随翻页移动，来源页减暗、目标页提亮 |
 | `CardTransition::action` | 主页行动卡2:168、ChaosConnect授权行 | 使用来源行动卡的字号、圆角和高度作为过渡对象。页面可以在卡片移动时交接 |
 | `motion::mix_color` | 既有主题色及批准的局部颜色过渡 | RGB通道插值，边界钳制，最终值精确 |
 
@@ -116,6 +116,7 @@ card_title(&b, c, b"\xE6\x94\xAF\xE6\x8C\x81\xE6\x9C\xBA\xE5\x9E\x8B\0");
 | `keyboard_panel` / `keyboard_keycap` | Figma 281:41、281:47、281:53；固定功能栏 280:225、280:150、280:74 | 47px 圆键、固定功能栏、横向滑动字母/符号区；调用者持有模式和输入，不绘制进度条 |
 | 键盘按压 | 复用上述键帽和中文候选栏 280:300 | 共享控件把按键及填充面交给宿主，按压只改变填充面颜色。候选使用局部淡色反馈，滚动和命中范围保持稳定。 |
 | `KeyboardReveal` | 中文键盘 280:300、底部键盘和数字九宫格 | 面板按自身高度从底边升起，编辑区在同一进度中显现。宿主负责时间、触摸和释放。 |
+| `KeyboardReturn` | 文字与数字键盘的退出 | 键盘下沉时同步交接编辑区和调用页，调用页从键盘上方显现。 |
 
 键盘使用 6px 内边距、4px 功能键间距、50.25px 字母步长和43px行步长。
 描边由两层共享平面对象绘制（设计1.5px取整为2px），不需要新增固件私有样式绑定。

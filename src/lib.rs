@@ -306,20 +306,28 @@ impl PagePush {
     }
 }
 
-/// Two peer pages on a vertical track beneath their shared header.
+/// Two live pages meet at a moving reveal edge beneath their shared header.
 pub struct PageStep {
     pub previous_y: i32,
     pub next_y: i32,
+    pub split_y: i32,
+    pub previous_shade: u8,
+    pub next_shade: u8,
 }
 
 impl PageStep {
     pub fn at(fraction: i32) -> Self {
         let t = fraction.clamp(0, motion::ONE);
-        let between_pages = 4 * (t * (motion::ONE - t) / motion::ONE);
-        let page_gap = (8 * between_pages + motion::ONE / 2) / motion::ONE;
-        let distance = THEME.screen_h - THEME.header_h + page_gap;
-        let next_y = (distance * (motion::ONE - t) + motion::ONE / 2) / motion::ONE;
-        Self { previous_y: next_y - distance, next_y }
+        let remaining = motion::ONE - t;
+        let height = THEME.screen_h - THEME.header_h;
+        let position = |distance, amount| (distance * amount + motion::ONE / 2) / motion::ONE;
+        Self {
+            previous_y: -position(height * 54 / 100, t),
+            next_y: position(height * 69 / 100, remaining),
+            split_y: position(height, remaining),
+            previous_shade: position(142, t) as u8,
+            next_shade: position(142, remaining) as u8,
+        }
     }
 }
 
@@ -340,19 +348,52 @@ impl KeyboardReveal {
     }
 }
 
+/// A returning page is revealed above the retreating keyboard. The editor
+/// and the caller exchange at the dimmest point while the panel keeps moving.
+pub struct KeyboardReturn {
+    pub panel_y: i32,
+    pub editor_shade: u8,
+    pub caller_shade: u8,
+    pub caller_visible: bool,
+}
+
+impl KeyboardReturn {
+    pub fn at(rest_y: i32, initial: i32, offset: i32) -> Self {
+        let rest_y = rest_y.clamp(THEME.header_h, THEME.screen_h);
+        let travel = (THEME.screen_h - rest_y) * motion::ONE;
+        let offset = offset.clamp(0, travel);
+        let initial = initial.clamp(0, (travel - motion::ONE).max(0));
+        let span = ((travel - initial + motion::ONE / 2) / motion::ONE).max(1);
+        let progress = ((offset - initial) / span).clamp(0, motion::ONE);
+        let exchange = motion::ONE * 2 / 5;
+        let fade_in = motion::ONE * 2 / 5;
+        let initial_shade = i32::from(KeyboardReveal::at(rest_y, initial).editor_shade);
+        let caller_fade = (progress - exchange).clamp(0, fade_in);
+        Self {
+            panel_y: rest_y + (offset + motion::ONE / 2) / motion::ONE,
+            editor_shade: (initial_shade + (255 - initial_shade) * progress.min(exchange) / exchange) as u8,
+            caller_shade: (255 * (fade_in - caller_fade) / fade_in) as u8,
+            caller_visible: progress >= exchange,
+        }
+    }
+}
+
 #[cfg(test)]
 mod transition_tests {
     use super::*;
 
     #[test]
-    fn vertical_page_step_uses_the_body_height_and_closes_the_gap() {
+    fn vertical_page_step_keeps_content_on_both_sides_of_the_reveal() {
         let height = THEME.screen_h - THEME.header_h;
         let start = PageStep::at(0);
         let middle = PageStep::at(motion::ONE / 2);
         let end = PageStep::at(motion::ONE);
-        assert_eq!((start.previous_y, start.next_y), (0, height));
-        assert_eq!((middle.previous_y, middle.next_y), (-(height + 8) / 2, (height + 8) / 2));
-        assert_eq!((end.previous_y, end.next_y), (-height, 0));
+        assert_eq!((start.previous_y, start.split_y), (0, height));
+        assert!(-height / 2 < middle.previous_y && middle.previous_y < 0);
+        assert!(0 < middle.next_y && middle.next_y < middle.split_y);
+        assert!(middle.previous_y + height >= middle.split_y);
+        assert_eq!((middle.previous_shade, middle.next_shade), (71, 71));
+        assert_eq!((end.split_y, end.next_y, end.next_shade), (0, 0, 0));
     }
 
     #[test]
@@ -366,6 +407,25 @@ mod transition_tests {
             assert!(rest_y < middle.panel_y && middle.panel_y < THEME.screen_h);
             assert!(0 < middle.editor_shade && middle.editor_shade < closed.editor_shade);
             assert_eq!((open.panel_y, open.editor_shade), (rest_y, 0));
+        }
+    }
+
+    #[test]
+    fn caller_returns_before_keyboards_leave_the_viewport() {
+        for rest_y in [THEME.screen_h - 196, THEME.screen_h - NUMERIC_KEYBOARD_HEIGHT] {
+            let travel = (THEME.screen_h - rest_y) * motion::ONE;
+            let start = KeyboardReturn::at(rest_y, 0, 0);
+            let middle = KeyboardReturn::at(rest_y, 0, travel / 2);
+            let end = KeyboardReturn::at(rest_y, 0, travel);
+            assert!(!start.caller_visible);
+            assert!(middle.caller_visible && middle.panel_y < THEME.screen_h);
+            assert!(middle.caller_shade < 255 && middle.editor_shade == 255);
+            assert_eq!((end.panel_y, end.caller_shade), (THEME.screen_h, 0));
+            let interrupted = KeyboardReturn::at(rest_y, travel / 2, travel / 2);
+            let opening = KeyboardReveal::at(rest_y, travel / 2);
+            assert_eq!(interrupted.panel_y, opening.panel_y);
+            assert_eq!(interrupted.editor_shade, opening.editor_shade);
+            assert!(!interrupted.caller_visible);
         }
     }
 }
