@@ -1617,13 +1617,43 @@ impl KeyboardScroll {
     }
 
     pub unsafe fn update_indicator(&self, b: &Backend, keyboard: &KeyboardBackend, viewport: *mut c_void) {
+        self.follow_scroll(b, keyboard, viewport, false);
+    }
+
+    pub unsafe fn follow_scroll(&self, b: &Backend, keyboard: &KeyboardBackend,
+        viewport: *mut c_void, reduced: bool) {
         if self.thumb.is_null() || viewport != self.key_view { return; }
-        let extent = self.content_width - KEY_VIEW_WIDTH;
-        if extent <= 0 { return; }
-        let width = (80 * KEY_VIEW_WIDTH / self.content_width).clamp(16, 80);
-        let position = (keyboard.get_x)(viewport).clamp(0, extent);
+        let Some((x, width)) = keyboard_thumb(self.content_width, (keyboard.get_x)(viewport), reduced)
+            else { return; };
         (b.object_set_size)(self.thumb, width, 6);
-        (b.object_align)(self.thumb, ALIGN_TOP_LEFT, (80 - width) * position / extent, 0);
+        (b.object_align)(self.thumb, ALIGN_TOP_LEFT, x, 0);
+    }
+}
+
+fn keyboard_thumb(content: i32, position: i32, reduced: bool) -> Option<(i32, i32)> {
+    if !(KEY_VIEW_WIDTH + 1..=i32::MAX / 80).contains(&content) { return None; }
+    let extent = content - KEY_VIEW_WIDTH;
+    let normal = (80 * KEY_VIEW_WIDTH / content).clamp(16, 80);
+    let x = if reduced { position.clamp(0, extent) } else { position };
+    Some(scroll_indicator::elastic_thumb(80, normal, 16, x, extent))
+}
+
+#[test]
+fn keyboard_thumb_keeps_design_size_and_recoils_at_both_ends() {
+    for content in [641, 833] {
+        let extent = content - KEY_VIEW_WIDTH;
+        let width = 80 * KEY_VIEW_WIDTH / content;
+        for pos in 0..=extent {
+            assert_eq!(keyboard_thumb(content, pos, false), Some(((80-width)*pos/extent, width)));
+        }
+        for drag in [2, 12, 42, 16, 4, 0] {
+            let compressed = (width - drag/2).max(16);
+            assert_eq!(keyboard_thumb(content, -drag, false), Some((0, compressed)));
+            assert_eq!(keyboard_thumb(content, extent+drag, false), Some((80-compressed, compressed)));
+            assert_eq!(keyboard_thumb(content, -drag, true), Some((0, width)));
+        }
+        assert_eq!(keyboard_thumb(content, i32::MIN, false), Some((0,16)));
+        assert_eq!(keyboard_thumb(content, i32::MAX, false), Some((64,16)));
     }
 }
 pub const KEYBOARD_CANDIDATE_BASE:u16=256;

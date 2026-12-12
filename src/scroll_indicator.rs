@@ -69,11 +69,17 @@ fn geometry(viewport: i32, position: i32, remaining: i32) -> Option<(i32, i32, i
     let span = track - INSET * 2;
     if extent <= 0 || span <= MIN_THUMB { return None; }
     let normal = span * viewport / (viewport + extent);
+    let (offset, height) = elastic_thumb(span, normal, MIN_THUMB, position, extent);
+    Some((track, INSET + offset, height))
+}
+
+/// Follow the native drag and recoil, including an interrupted bounce. No
+/// second timer or easing curve. Keep the outside edge pinned during stretch.
+pub(super) fn elastic_thumb(span: i32, normal: i32, min: i32, position: i32, extent: i32) -> (i32, i32) {
     let clamped = position.clamp(0, extent);
     let over = position.saturating_sub(clamped).saturating_abs() / 2;
-    let height = normal.saturating_sub(over).clamp(MIN_THUMB, span - 1);
-    let y = clamped * (span - height) / extent;
-    Some((track, INSET + y, height))
+    let length = normal.saturating_sub(over).clamp(min, span - 1);
+    (clamped * (span - length) / extent, length)
 }
 
 #[cfg(test)]
