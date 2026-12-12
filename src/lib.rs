@@ -426,7 +426,7 @@ mod transition_tests {
 
     #[test]
     fn both_keyboards_reveal_their_editor_while_rising() {
-        for rest_y in [THEME.screen_h - 196, THEME.screen_h - NUMERIC_KEYBOARD_HEIGHT] {
+        for rest_y in [THEME.screen_h - TEXT_KEYBOARD_HEIGHT, THEME.screen_h - NUMERIC_KEYBOARD_HEIGHT] {
             let travel = (THEME.screen_h - rest_y) * motion::ONE;
             let closed = KeyboardReveal::at(rest_y, travel);
             let middle = KeyboardReveal::at(rest_y, travel / 2);
@@ -440,7 +440,7 @@ mod transition_tests {
 
     #[test]
     fn caller_returns_before_keyboards_leave_the_viewport() {
-        for rest_y in [THEME.screen_h - 196, THEME.screen_h - NUMERIC_KEYBOARD_HEIGHT] {
+        for rest_y in [THEME.screen_h - TEXT_KEYBOARD_HEIGHT, THEME.screen_h - NUMERIC_KEYBOARD_HEIGHT] {
             let travel = (THEME.screen_h - rest_y) * motion::ONE;
             let start = KeyboardReturn::at(rest_y, 0, 0);
             let middle = KeyboardReturn::at(rest_y, 0, travel / 2);
@@ -1860,7 +1860,7 @@ pub unsafe fn keyboard_panel_stateful(
     let root = keyboard_root(b, parent, y, TEXT_KEYBOARD_HEIGHT);
     if root.is_null() { return root; }
     let empty = core::ptr::null();
-    let lang = if layout == KeyLayout::Chinese { b"EN\0" } else { "中\0".as_bytes() };
+    let lang = if layout == KeyLayout::Chinese { "中\0".as_bytes() } else { b"EN\0" };
     keyboard_keycap(b, images, scroll, root, KeySurface::cap(6, 0, 60, CONTROL_HEIGHT),
         lang, 28, empty, callback(KEYBOARD_LANGUAGE));
     keyboard_keycap(b, images, scroll, root, KeySurface::cap(270, 0, 60, CONTROL_HEIGHT),
