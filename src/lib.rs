@@ -1131,6 +1131,30 @@ pub unsafe fn titled_header(b: &Backend, overlay: &OverlayBackend, parent: *mut 
     header
 }
 
+/// Height of the full-screen text toolbar's black-to-transparent backdrop.
+pub const SCROLLING_HEADER_HEIGHT: i32 = 102;
+
+/// The caller places this parent above the viewport and below the controls.
+/// The asset is decorative and never owns the page's scroll or tap events.
+pub unsafe fn scrolling_header_fade(
+    b: &Backend,
+    images: &ImageBackend,
+    backdrop: *mut c_void,
+    source: *const c_void,
+) -> bool {
+    if backdrop.is_null() || source.is_null() {
+        return false;
+    }
+    let image = (images.create)(backdrop, source);
+    if image.is_null() {
+        return false;
+    }
+    (b.object_set_size)(backdrop, THEME.screen_w, SCROLLING_HEADER_HEIGHT);
+    (b.object_clear_flag)(image, FLAG_SCROLLABLE | FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+    (b.object_align)(image, ALIGN_TOP_LEFT, 0, 0);
+    true
+}
+
 /// Optional page composition offset, measured from Figma 44:893 (+14px).
 /// Keep long titles clear of the back button without reimplementing a header.
 pub unsafe fn header_title_offset(b: &Backend, title: *mut c_void, x: i32) {
