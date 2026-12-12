@@ -195,9 +195,14 @@ impl CardSpec {
     }
 }
 
-/// A flat rounded card. The design has exactly one surface colour, so there is
-/// no elevation or border to model.
+/// Flat rounded card with the default neutral surface.
 pub unsafe fn card(b: &Backend, parent: *mut c_void, spec: CardSpec) -> *mut c_void {
+    card_with_background(b,parent,spec,THEME.surface)
+}
+
+/// Opaque 0xRRGGBB background; e.g. accent 0x2478F5 or danger 0xF52427.
+/// Geometry and ownership match `card`; no firmware styling leaks to callers.
+pub unsafe fn card_with_background(b:&Backend,parent:*mut c_void,spec:CardSpec,background:u32)->*mut c_void {
     let c = (b.object_create)(parent);
     if c.is_null() {
         return c;
@@ -205,7 +210,7 @@ pub unsafe fn card(b: &Backend, parent: *mut c_void, spec: CardSpec) -> *mut c_v
     (b.object_flatten)(c);
     (b.object_set_size)(c, spec.w, spec.h);
     (b.object_set_radius)(c, THEME.card_radius);
-    (b.object_set_bg)(c, THEME.surface);
+    (b.object_set_bg)(c, background&0xFFFFFF);
     (b.object_clear_flag)(c, FLAG_SCROLLABLE);
     (b.object_align)(c, ALIGN_TOP_LEFT, spec.x, spec.y);
     c
@@ -233,6 +238,29 @@ pub unsafe fn card_value(b: &Backend, c: *mut c_void, text: &'static [u8]) -> *m
         y: 61,
         centered: false,
     })
+}
+
+/// New About page brand card. The logo is placed in the lower-right corner,
+/// leaving the product name and version readable on the left.
+pub unsafe fn about_brand_card(
+    b: &Backend,
+    images: &ImageBackend,
+    parent: *mut c_void,
+    y: i32,
+    logo: *const c_void,
+    product: &[u8],
+    version: &[u8],
+) -> *mut c_void {
+    let surface = card(b, parent, CardSpec::at(6, y, 221));
+    if surface.is_null() { return surface; }
+    label(b, surface, LabelSpec { text: product, size: 36, color: THEME.text, x: 20, y: 24, centered: false });
+    label(b, surface, LabelSpec { text: version, size: 32, color: THEME.text_dim, x: 20, y: 78, centered: false });
+    let image = (images.create)(surface, logo);
+    if !image.is_null() {
+        (b.object_set_size)(image, 96, 96);
+        (b.object_align)(image, ALIGN_TOP_LEFT, 208, 109);
+    }
+    surface
 }
 
 // ===========================================================================
@@ -528,7 +556,7 @@ pub unsafe fn action_card_with_height(
     title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
-    action_card_title(b, parent, y, height, title, on_click).0
+    action_card_title(b, parent, y, height, title, THEME.surface, on_click).0
 }
 
 /// Action card handles for owners that move the selected card between pages.
@@ -540,8 +568,21 @@ pub unsafe fn action_card_parts(
     title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> InfoCard {
-    let (surface, title) = action_card_title(b, parent, y, height, title, on_click);
+    let (surface, title) = action_card_title(b, parent, y, height, title, THEME.surface, on_click);
     InfoCard { surface, title, value: core::ptr::null_mut() }
+}
+
+/// Figma 130:934 / 131:966 / 329:45: configurable action-card background.
+pub unsafe fn action_card_with_background(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    height: i32,
+    title: &[u8],
+    background: u32,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    action_card_title(b, parent, y, height, title, background, on_click).0
 }
 
 unsafe fn action_card_title(
@@ -550,9 +591,10 @@ unsafe fn action_card_title(
     y: i32,
     height: i32,
     title: &[u8],
+    background: u32,
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> (*mut c_void, *mut c_void) {
-    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height));
+    let surface = card_with_background(b, parent, CardSpec::at(THEME.card_x, y, height), background);
     if surface.is_null() { return (surface, surface); }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     if let Some(callback) = on_click {
@@ -587,7 +629,7 @@ pub unsafe fn wrapping_action_card(
     };
     let text_height = INFO_TITLE_LINE * lines;
     let height = (text_height + 28).max(106);
-    let (surface, label) = action_card_title(b, parent, y, height, title, on_click);
+    let (surface, label) = action_card_title(b, parent, y, height, title, THEME.surface, on_click);
     if lines > 1 && !label.is_null() {
         (b.object_set_size)(label, INFO_CARD_WIDTH, text_height);
     }
@@ -689,6 +731,13 @@ unsafe fn toggle_card_at_height(
 }
 
 pub const RADIO_CARD_STEP: i32 = 116;
+const RADIO_TEXT_WIDTH:i32=236; // 20px padding + 12px gap + 36px indicator.
+
+/// Keep the same text width in both states so selecting a row never reflows it.
+pub fn radio_card_height(title:&[u8])->i32 {
+    wrap_card_text_width(title,THEME.font_card,RADIO_TEXT_WIDTH)
+        .map_or(106,|t|(i32::from(t.lines)*42+48).max(106))
+}
 
 /// Single-choice card from the system-version selection frame (Figma 44:1208).
 /// The caller owns which row is checked. Both circles are decorative.
@@ -712,8 +761,33 @@ pub unsafe fn radio_card_parts(
     checked: bool,
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> (*mut c_void, Option<RadioVisual>) {
-    let surface = action_card(b, parent, y, title, on_click);
+    let surface = radio_surface(b, parent, y, title, on_click);
     (surface, checked.then(|| radio_mark(b, surface)))
+}
+
+unsafe fn radio_surface(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    let Some(text)=wrap_card_text_width(title,THEME.font_card,RADIO_TEXT_WIDTH) else{return core::ptr::null_mut();};
+    let height=radio_card_height(title);
+    let surface=card(b,parent,CardSpec::at(THEME.card_x,y,height));
+    if surface.is_null() {return surface;}
+    (b.object_clear_flag)(surface,FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
+    if let Some(callback)=on_click {
+        (b.object_add_flag)(surface,FLAG_CLICKABLE);
+        (b.object_on_click)(surface,callback);
+    }
+    let legend=label(b,surface,LabelSpec {text:&text.bytes,size:THEME.font_card,..Default::default()});
+    if !legend.is_null() {
+        (b.object_set_size)(legend,RADIO_TEXT_WIDTH,i32::from(text.lines)*42);
+        (b.object_align)(legend,ALIGN_LEFT_MID,20,0);
+        (b.object_clear_flag)(legend,FLAG_CLICKABLE|FLAG_SCROLLABLE|FLAG_EVENT_BUBBLE);
+    }
+    surface
 }
 
 /// Retained selection mark for callers that animate a single-choice list.
@@ -756,7 +830,7 @@ pub unsafe fn retained_radio_card(
     checked: bool,
     on_click: unsafe extern "C" fn(*mut c_void),
 ) -> RadioVisual {
-    let surface = action_card(b, parent, y, title, Some(on_click));
+    let surface = radio_surface(b, parent, y, title, Some(on_click));
     let visual = radio_mark(b, surface);
     if !checked && !visual.ring.is_null() {
         (b.object_add_flag)(visual.ring, FLAG_HIDDEN);
@@ -884,12 +958,19 @@ struct CardText {
 }
 
 fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
+    wrap_card_text_width(value,font_size,INFO_CARD_WIDTH)
+}
+fn wrap_card_text_width(value:&[u8],font_size:i32,width:i32)->Option<CardText> {
+    wrap_measured_text(value,font_size,width,card_line_end)
+}
+
+fn wrap_measured_text(value:&[u8],font_size:i32,width:i32,line_end:fn(&str,i32,i32)->usize)->Option<CardText> {
     let len = value.iter().position(|&byte| byte == 0)?;
     if len > INFO_CARD_TEXT_BYTES { return None; }
     let value = core::str::from_utf8(&value[..len]).ok()?;
     let mut text = CardText { bytes: [0; 432], lines: 0 };
     let mut offset = 0;
-    for line in card_lines(value, font_size) {
+    for line in measured_lines(value, font_size, width, line_end) {
         if text.lines != 0 {
             *text.bytes.get_mut(offset)? = b'\n';
             offset += 1;
@@ -903,11 +984,17 @@ fn wrap_card_text(value: &[u8], font_size: i32) -> Option<CardText> {
 }
 
 fn card_lines(value: &str, font_size: i32) -> impl Iterator<Item = &str> {
+    measured_lines(value, font_size, INFO_CARD_WIDTH, card_line_end)
+}
+
+fn measured_lines(
+    value: &str, font_size: i32, width: i32, line_end: fn(&str, i32, i32) -> usize,
+) -> impl Iterator<Item = &str> {
     value.split('\n').flat_map(move |line| {
         let mut rest = Some(line);
         core::iter::from_fn(move || {
             let text = rest.take()?;
-            let (line, next) = text.split_at(card_line_end(text, font_size));
+            let (line, next) = text.split_at(line_end(text, font_size, width));
             if !next.is_empty() {
                 rest = Some(next);
             }
@@ -916,8 +1003,25 @@ fn card_lines(value: &str, font_size: i32) -> impl Iterator<Item = &str> {
     })
 }
 
-fn card_line_end(value: &str, font_size: i32) -> usize {
-    let limit = INFO_CARD_WIDTH * 10;
+fn native_line_end(value:&str,font_size:i32,width:i32)->usize {
+    let mut advance=0;
+    for (index,character) in value.char_indices() {
+        let units=match character {
+            ' '|'i'|'j'|'l'|'I'|'.'|','|':'|';'|'!'=>8,
+            'a'..='h'|'k'..='z'=>16,
+            '0'..='9'=>18,
+            'A'..='Z'=>22,
+            c if c.is_ascii()=>26,
+            _=>32,
+        };
+        advance+=units*font_size;
+        if advance>width*32 {return index;}
+    }
+    value.len()
+}
+
+fn card_line_end(value: &str, font_size: i32,width:i32) -> usize {
+    let limit = width * 10;
     let mut width = 0;
     let mut separator = None;
     for (index, character) in value.char_indices() {
@@ -937,6 +1041,31 @@ fn card_line_end(value: &str, font_size: i32) -> usize {
         }
     }
     value.len()
+}
+
+/// Fit caller-owned/native labels whose neighbours need explicit reflow.
+/// `wrap_width` can reserve extra glyph margin inside the object's real width.
+pub struct ExistingLabelLayout {
+    pub width:i32,
+    pub wrap_width:i32,
+    pub font_size:i32,
+    pub line_height:i32,
+    pub bottom_padding:i32,
+}
+
+/// Keeps the label's native font, colour, alignment and click handlers.
+/// Text is borrowed for this call only; Backend must copy it synchronously.
+pub unsafe fn fit_existing_label(b:&Backend,object:*mut c_void,text:&[u8],layout:ExistingLabelLayout)->Option<i32> {
+    if object.is_null() || !(64..=4096).contains(&layout.width)
+        || !(64..=layout.width).contains(&layout.wrap_width)
+        || !(1..=64).contains(&layout.font_size) || !(layout.font_size..=128).contains(&layout.line_height)
+        || !(0..=128).contains(&layout.bottom_padding) {return None;}
+    let text=wrap_measured_text(text,layout.font_size,layout.wrap_width,native_line_end)?;
+    let height=i32::from(text.lines)*layout.line_height+layout.bottom_padding;
+    (b.label_set_text)(object,text.bytes.as_ptr());
+    (b.object_set_size)(object,layout.width,height);
+    (b.object_clear_flag)(object,FLAG_SCROLLABLE);
+    Some(height)
 }
 
 /// For text such as file names and paths whose width is unknown until display.
@@ -1165,6 +1294,20 @@ pub unsafe fn header_title_offset(b: &Backend, title: *mut c_void, x: i32) {
 mod wrapping_tests {
     use super::*;
     #[test]
+    fn radio_titles_grow_without_clipping_or_using_indicator_space() {
+        for title in ["小米手环10 Pro 陶瓷版", "小米手环11 Pro 陶瓷版", "MMMMMMMMMMMMMMMMMMMM"] {
+            let input=std::format!("{title}\0");
+            let wrapped=wrap_card_text_width(input.as_bytes(),32,RADIO_TEXT_WIDTH).unwrap();
+            let end=wrapped.bytes.iter().position(|&b|b==0).unwrap();
+            let display=core::str::from_utf8(&wrapped.bytes[..end]).unwrap();
+            assert_eq!(display.replace('\n',""),title);
+            assert!(wrapped.lines>1 && radio_card_height(input.as_bytes())>=132);
+            for line in display.lines() {assert_eq!(card_line_end(line,32,RADIO_TEXT_WIDTH),line.len());}
+            assert!(radio_card_height(input.as_bytes())>=i32::from(wrapped.lines)*42+48);
+        }
+        assert_eq!(radio_card_height(b"M2553B1\0"),106);
+    }
+    #[test]
     fn viewer_wrapping_preserves_whitespace_and_utf8() {
         for input in ["第一行\n\n第二行", "  indented\n  text", "😀测试长文件内容 不截断\n", "00000020\n00 01 FF FE  ...."] {
             let source=std::format!("{input}\0");
@@ -1324,6 +1467,8 @@ pub const KEYBOARD_MODE: u16 = 129;
 pub const KEYBOARD_BACKSPACE: u16 = 130;
 pub const KEYBOARD_CLEAR: u16 = 131;
 pub const KEYBOARD_SUBMIT: u16 = 132;
+/// Finish the current input session from the small Enter key beside Space.
+pub const KEYBOARD_ENTER: u16 = 135;
 
 /// Draw an input grid. Key callbacks are supplied by the page owner.
 /// The grid returns its content height and retains no input state.
@@ -1616,6 +1761,15 @@ pub unsafe fn keyboard_panel_stateful(b:&Backend,images:&ImageBackend,scroll:&Ke
                 if key==' ' {icons.space}else{core::ptr::null()},callback(key as u16));
         }
     }
+    // Space remains the final character key. Enter is a separate small key
+    // immediately to its right so every text layout shares the same submit affordance.
+    let enter_x=if layout==KeyLayout::Symbols {804}else{452};
+    keyboard_keycap(
+        b, images, scroll, area, enter_x, 86, 47, "↵\0".as_bytes(),
+        core::ptr::null(), callback(KEYBOARD_ENTER),
+    );
+    let area_width=if layout==KeyLayout::Symbols {900}else{500};
+    (b.object_set_size)(area,area_width,133);
     (scroll.set_x)(viewport,state.keys[state.layout]);
     root
 }
@@ -1983,4 +2137,26 @@ pub unsafe fn row(
     (b.object_add_flag)(bg, FLAG_EVENT_BUBBLE);
     (b.object_on_click)(bg, on_click);
     Row { bg, label: l, switch: sw }
+}
+
+/// Fixed-height output viewport from Figma NSH 85:45. Paging/history belongs
+/// to the caller; child text is clipped inside the rounded surface.
+pub unsafe fn fixed_text_panel(b:&Backend,parent:*mut c_void,y:i32,height:i32,text:&[u8])->*mut c_void {
+    let panel=card(b,parent,CardSpec::at(6,y,height));
+    if panel.is_null() {return panel;}
+    let viewport=(b.object_create)(panel);
+    if viewport.is_null() {return panel;}
+    (b.object_flatten)(viewport);(b.object_set_bg)(viewport,THEME.surface);
+    (b.object_set_size)(viewport,284,height-28);
+    (b.object_align)(viewport,ALIGN_TOP_LEFT,20,14);
+    (b.object_clear_flag)(viewport,FLAG_SCROLLABLE|FLAG_CLICKABLE|FLAG_EVENT_BUBBLE);
+    let value=label(b,viewport,LabelSpec {text,size:20,x:0,y:0,..Default::default()});
+    if !value.is_null() {(b.object_set_size)(value,284,height-28);}
+    panel
+}
+/// Two independently clickable, centered pill buttons (Figma85:50/56).
+pub unsafe fn action_pair(b:&Backend,parent:*mut c_void,y:i32,left:&[u8],right:&[u8],
+    on_left:Option<unsafe extern "C" fn(*mut c_void)>,on_right:Option<unsafe extern "C" fn(*mut c_void)>)->[Button;2] {
+    [button_with_font(b,parent,ButtonSpec {x:6,y,w:157,h:74,kind:ButtonKind::Secondary,text:left},32,on_left),
+     button_with_font(b,parent,ButtonSpec {x:173,y,w:157,h:74,kind:ButtonKind::Secondary,text:right},32,on_right)]
 }
