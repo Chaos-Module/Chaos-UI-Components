@@ -12,6 +12,7 @@
 #![no_std]
 
 use core::ffi::c_void;
+pub mod floating;
 
 pub mod motion;
 mod scroll_indicator;
