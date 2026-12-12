@@ -334,18 +334,28 @@ impl PagePush {
     }
 }
 
-/// Adjacent vertical pages under one pinned header. Round once so a
-/// reversal never exposes a seam or moves either page independently.
+/// Two live pages meet at a moving reveal edge beneath their shared header.
 pub struct PageStep {
     pub previous_y: i32,
     pub next_y: i32,
+    pub split_y: i32,
+    pub previous_shade: u8,
+    pub next_shade: u8,
 }
 
 impl PageStep {
     pub fn at(fraction: i32) -> Self {
+        let t = fraction.clamp(0, motion::ONE);
+        let remaining = motion::ONE - t;
         let height = THEME.screen_h - THEME.header_h;
-        let travel = (height * fraction.clamp(0, motion::ONE) + motion::ONE / 2) / motion::ONE;
-        Self { previous_y: -travel, next_y: height - travel }
+        let position = |distance, amount| (distance * amount + motion::ONE / 2) / motion::ONE;
+        Self {
+            previous_y: -position(height * 54 / 100, t),
+            next_y: position(height * 69 / 100, remaining),
+            split_y: position(height, remaining),
+            previous_shade: position(142, t) as u8,
+            next_shade: position(142, remaining) as u8,
+        }
     }
 }
 
@@ -422,18 +432,17 @@ mod transition_tests {
     use super::*;
 
     #[test]
-    fn vertical_pages_stay_one_viewport_apart_in_both_directions() {
+    fn vertical_page_step_keeps_content_on_both_sides_of_the_reveal() {
         let height = THEME.screen_h - THEME.header_h;
-        let mut last = 0;
-        for t in -1..=motion::ONE + 1 {
-            let frame = PageStep::at(t);
-            assert_eq!(frame.next_y - frame.previous_y, height);
-            assert!(frame.previous_y <= last && last - frame.previous_y <= 1);
-            last = frame.previous_y;
-        }
-        assert_eq!(PageStep::at(-1).previous_y, 0);
-        assert_eq!(PageStep::at(motion::ONE / 2).next_y, height / 2);
-        assert_eq!(PageStep::at(motion::ONE + 1).next_y, 0);
+        let start = PageStep::at(0);
+        let middle = PageStep::at(motion::ONE / 2);
+        let end = PageStep::at(motion::ONE);
+        assert_eq!((start.previous_y, start.split_y), (0, height));
+        assert!(-height / 2 < middle.previous_y && middle.previous_y < 0);
+        assert!(0 < middle.next_y && middle.next_y < middle.split_y);
+        assert!(middle.previous_y + height >= middle.split_y);
+        assert_eq!((middle.previous_shade, middle.next_shade), (71, 71));
+        assert_eq!((end.split_y, end.next_y, end.next_shade), (0, 0, 0));
     }
 
     #[test]
