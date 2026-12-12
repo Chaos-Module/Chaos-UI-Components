@@ -359,6 +359,27 @@ impl PageStep {
     }
 }
 
+/// One bounded position for the keyboard, editor and dialog composer.
+/// Keep the send action on the same baseline through interrupted gestures.
+pub struct KeyboardPlacement {
+    pub composer_y: i32,
+    pub editor_y: i32,
+}
+
+impl KeyboardPlacement {
+    pub const OPEN: i32 = 166;
+    pub const CLOSED: i32 = 406;
+
+    pub fn at(rest_y: i32, panel_y: i32) -> Self {
+        let travel = (THEME.screen_h - rest_y).max(1);
+        let offset = (panel_y - rest_y).clamp(0, travel);
+        Self {
+            composer_y: Self::OPEN + ((Self::CLOSED - Self::OPEN) * offset + travel / 2) / travel,
+            editor_y: (12 * offset + travel / 2) / travel,
+        }
+    }
+}
+
 /// Coordinates a bottom keyboard with the editor above it.
 pub struct KeyboardReveal {
     pub panel_y: i32,
@@ -422,6 +443,27 @@ mod transition_tests {
         assert!(middle.previous_y + height >= middle.split_y);
         assert_eq!((middle.previous_shade, middle.next_shade), (71, 71));
         assert_eq!((end.split_y, end.next_y, end.next_shade), (0, 0, 0));
+    }
+
+    #[test]
+    fn dialog_tracks_the_keyboard_without_drift_even_when_reversed() {
+        let rest = THEME.screen_h - TEXT_KEYBOARD_HEIGHT;
+        let mut previous = 0;
+        for y in rest..=THEME.screen_h {
+            let frame = KeyboardPlacement::at(rest, y);
+            assert!(frame.composer_y >= previous && frame.composer_y + 60 <= y - 5);
+            assert!((0..=12).contains(&frame.editor_y));
+            previous = frame.composer_y;
+        }
+        assert_eq!(KeyboardPlacement::at(rest, 0).composer_y, 166);
+        assert_eq!(KeyboardPlacement::at(rest, 500).composer_y, 406);
+        let mut spring = motion::Spring::new(0);
+        spring.retarget(TEXT_KEYBOARD_HEIGHT * motion::ONE, motion::Preset::Keyboard, motion::Mode::Full);
+        let panel = KeyboardReveal::at(rest, spring.advance(96)).panel_y;
+        let before = KeyboardPlacement::at(rest, panel).composer_y;
+        spring.retarget(0, motion::Preset::Keyboard, motion::Mode::Full);
+        assert_eq!(KeyboardPlacement::at(rest, KeyboardReveal::at(rest, spring.value()).panel_y).composer_y, before);
+        assert_eq!(KeyboardReveal::at(rest, spring.advance(4000)).panel_y, rest);
     }
 
     #[test]
@@ -1841,6 +1883,22 @@ pub unsafe fn numeric_keyboard_panel(
     keyboard_keycap(b, images, keyboard, root, KeySurface::cap(224, 201, 106, 64), b"\0", 32,
         backspace, callback(KEYBOARD_BACKSPACE));
     root
+}
+
+/// The composer is a single moving object, independent of the scrolling text.
+pub unsafe fn keyboard_composer(b: &Backend, parent: *mut c_void, prompt_parent: *mut c_void,
+    prompt: Option<&[u8]>) -> *mut c_void {
+    if let Some(text) = prompt {
+        label(b, prompt_parent, LabelSpec { text, size: 28, x: 24, y: 79, ..Default::default() });
+    }
+    let group = (b.object_create)(parent);
+    if !group.is_null() {
+        (b.object_flatten)(group);
+        (b.object_set_size)(group, THEME.screen_w, 60);
+        (b.object_align)(group, ALIGN_TOP_LEFT, 0, KeyboardPlacement::OPEN);
+        (b.object_clear_flag)(group, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE | FLAG_SCROLLABLE);
+    }
+    group
 }
 
 pub unsafe fn keyboard_send_action(

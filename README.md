@@ -119,6 +119,7 @@ card_title(&b, c, b"\xE6\x94\xAF\xE6\x8C\x81\xE6\x9C\xBA\xE5\x9E\x8B\0");
 | --- | --- | --- |
 | `keyboard_panel_stateful` / `keyboard_keycap` | [即时设计原稿](https://js.design/f/a3pnSZ?p=3Qw_8jbwL0&mode=programmer) · [对话与混合输入，353:41](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=353-41) | 固定高 249px，60×60 字母键（水平步长 64、纵向步长 55），横向滑动字母或符号，底部指示条随位置变化。 |
 | 键盘按压 | 复用上述键帽和中文候选栏 280:300 | 共享控件把按键及填充面交给宿主，按压只改变填充面颜色。候选使用局部淡色反馈，滚动和命中范围保持稳定。 |
+| `KeyboardPlacement` / `keyboard_composer` | 对话输入 353:45、混合输入 353:138、数字输入 353:226 | 对话框、发送键与键盘同步移动。普通编辑区只沿纵轴轻移，键盘行程按面板高度计算。 |
 | `KeyboardReveal` | 中文键盘 280:300、底部键盘和数字九宫格 | 面板按自身高度从底边升起，编辑区在同一进度中显现。宿主负责时间、触摸和释放。 |
 | `KeyboardReturn` | 文字与数字键盘的退出 | 键盘下沉时同步交接编辑区和调用页，调用页从键盘上方显现。 |
 
