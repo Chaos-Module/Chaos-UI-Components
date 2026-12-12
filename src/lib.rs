@@ -1607,11 +1607,11 @@ pub unsafe fn position_keyboard_panel(
     (b.object_align)(panel, ALIGN_TOP_LEFT, 0, THEME.screen_h - visible);
 }
 
-const CONTROL_HEIGHT: i32 = 61;
-const LETTER_WIDTH: i32 = 58;
-const LETTER_HEIGHT: i32 = 54;
+const CONTROL_HEIGHT: i32 = 60;
+const LETTER_WIDTH: i32 = 60;
+const LETTER_HEIGHT: i32 = 60;
 const KEY_VIEW_WIDTH: i32 = 330;
-const KEY_VIEW_HEIGHT: i32 = 169;
+const KEY_VIEW_HEIGHT: i32 = 170;
 pub const TEXT_KEYBOARD_HEIGHT: i32 = 249;
 pub const NUMERIC_KEYBOARD_HEIGHT: i32 = 271;
 
@@ -1728,9 +1728,9 @@ pub unsafe fn keyboard_editor(
     let Some(end) = committed.iter().position(|&byte| byte == 0) else { return false; };
     let Ok(source) = core::str::from_utf8(&committed[..end]) else { return false; };
     let geometry = match editor {
-        KeyboardEditor::Dialog => (6, dialog_y, 256, 60, 30, 0x1b1b1b, THEME.accent),
-        KeyboardEditor::Mixed => (6, 86, 324, 136, 37, 0x090909, 0x303030),
-        KeyboardEditor::Numeric { .. } => (6, 86, 324, 112, 37, 0x070707, 0x303030),
+        KeyboardEditor::Dialog => (6, dialog_y, 258, 60, 30, 0x262626, 0x0d6eff),
+        KeyboardEditor::Mixed => (6, 86, 324, 136, 37, 0x000000, 0x262626),
+        KeyboardEditor::Numeric { .. } => (6, 86, 324, 115, 37, 0x000000, 0x262626),
     };
     let (x, y, width, height, radius, fill, edge) = geometry;
     let (surface, _) = KeySurface { x, y, width, height, radius, fill, edge }.draw(b, parent);
@@ -1834,11 +1834,11 @@ pub unsafe fn numeric_keyboard_panel(
     if root.is_null() { return root; }
     for (index, digit) in b"7894561230".iter().copied().enumerate() {
         let cap = KeySurface::cap(6 + (index % 3) as i32 * 109, (index / 3) as i32 * 67,
-            if digit == b'0' { 215 } else { 106 }, 63);
+            if digit == b'0' { 215 } else { 106 }, 64);
         keyboard_keycap(b, images, keyboard, root, cap, &[digit, 0], 36,
             core::ptr::null(), callback(u16::from(digit)));
     }
-    keyboard_keycap(b, images, keyboard, root, KeySurface::cap(224, 201, 106, 63), b"\0", 32,
+    keyboard_keycap(b, images, keyboard, root, KeySurface::cap(224, 201, 106, 64), b"\0", 32,
         backspace, callback(KEYBOARD_BACKSPACE));
     root
 }
@@ -1872,7 +1872,7 @@ pub unsafe fn keyboard_panel_stateful(
             if !state.candidate_view.is_null() { (scroll.set_x)(state.candidate_view, state.candidates); }
         }
         KeyLayout::Symbols => {
-            keyboard_keycap(b, images, scroll, root, KeySurface::cap(72, 0, 190, CONTROL_HEIGHT),
+            keyboard_keycap(b, images, scroll, root, KeySurface::cap(72, 0, 192, CONTROL_HEIGHT),
                 b"\0", 28, icons.english, callback(KEYBOARD_MODE));
         }
         KeyLayout::Lower | KeyLayout::Upper => {
@@ -1904,8 +1904,8 @@ pub unsafe fn keyboard_panel_stateful(
     let mut rightmost = 0;
     for (row, keys) in rows.iter().enumerate() {
         for (column, key) in keys.chars().enumerate() {
-            let x = row as i32 * 30 + column as i32 * 63;
-            let y = row as i32 * 57;
+            let x = row as i32 * 32 + column as i32 * 64;
+            let y = row as i32 * 55;
             let mut text = [0; 5];
             key.encode_utf8(&mut text);
             keyboard_keycap(b, images, scroll, area, KeySurface::cap(x, y, LETTER_WIDTH, LETTER_HEIGHT),
@@ -1913,15 +1913,15 @@ pub unsafe fn keyboard_panel_stateful(
             rightmost = rightmost.max(x + LETTER_WIDTH);
         }
     }
-    let enter_x = 60 + rows[2].chars().count() as i32 * 63;
-    keyboard_keycap(b, images, scroll, area, KeySurface::cap(enter_x, 114, LETTER_WIDTH, LETTER_HEIGHT),
+    let enter_x = 64 + rows[2].chars().count() as i32 * 64;
+    keyboard_keycap(b, images, scroll, area, KeySurface::cap(enter_x, 110, LETTER_WIDTH, LETTER_HEIGHT),
         "↵\0".as_bytes(), 32, empty, callback(KEYBOARD_ENTER));
     let area_width = rightmost.max(enter_x + LETTER_WIDTH) + 5;
     (b.object_set_size)(area, area_width, KEY_VIEW_HEIGHT);
     state.layout = usize::from(symbol_layout);
     state.key_view = viewport;
     state.content_width = area_width;
-    let track = card_with_background(b, root, CardSpec { x: 128, y: 240, w: 80, h: 6 }, 0x383838);
+    let track = card_with_background(b, root, CardSpec { x: 128, y: 241, w: 80, h: 6 }, 0x383838);
     if !track.is_null() {
         (b.object_set_radius)(track, 3);
         (b.object_clear_flag)(track, FLAG_CLICKABLE);
@@ -1943,19 +1943,19 @@ unsafe fn keyboard_candidate_strip(
     mut callback: impl FnMut(u16) -> Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
     let none = core::ptr::null();
-    let capsule = keyboard_keycap(b, images, scroll, parent, KeySurface::cap(72, 0, 190, 61),
+    let capsule = keyboard_keycap(b, images, scroll, parent, KeySurface::cap(72, 0, 192, CONTROL_HEIGHT),
         b"\0", 28, none, None);
     if capsule.is_null() { return capsule; }
     let viewport = (b.object_create)(capsule);
     if viewport.is_null() { return viewport; }
     (b.object_flatten)(viewport);
-    (b.object_set_size)(viewport, 152, 57);
+    (b.object_set_size)(viewport, 152, 56);
     (b.object_align)(viewport, ALIGN_TOP_LEFT, 8, 2);
     (b.object_clear_flag)(viewport, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     (b.object_add_flag)(viewport, FLAG_SCROLLABLE);
     (scroll.horizontal_scroll)(viewport);
     let arrow = (images.create)(capsule, icons.candidates);
-    if !arrow.is_null() { (b.object_align)(arrow, ALIGN_TOP_LEFT, 160, 16); }
+    if !arrow.is_null() { (b.object_align)(arrow, ALIGN_TOP_LEFT, 155, 16); }
     let area = (b.object_create)(viewport);
     if area.is_null() { return core::ptr::null_mut(); }
     (b.object_flatten)(area);
@@ -1972,7 +1972,7 @@ unsafe fn keyboard_candidate_strip(
         let item = (b.object_create)(area);
         if item.is_null() { continue; }
         (b.object_flatten)(item);
-        (b.object_set_size)(item, width, 57);
+        (b.object_set_size)(item, width, 56);
         (b.object_align)(item, ALIGN_TOP_LEFT, x, 0);
         (b.object_clear_flag)(item, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE);
         if let Some(cb) = callback(KEYBOARD_CANDIDATE_BASE + index as u16) {
@@ -1983,7 +1983,7 @@ unsafe fn keyboard_candidate_strip(
         if !legend.is_null() { (b.object_align)(legend, ALIGN_CENTER, 0, 0); }
         x += width;
     }
-    (b.object_set_size)(area, x.max(152), 57);
+    (b.object_set_size)(area, x.max(152), 56);
     viewport
 }
 

@@ -117,7 +117,7 @@ card_title(&b, c, b"\xE6\x94\xAF\xE6\x8C\x81\xE6\x9C\xBA\xE5\x9E\x8B\0");
 
 | 新组件 | 设计依据 | 责任 |
 | --- | --- | --- |
-| `keyboard_panel_stateful` / `keyboard_keycap` | [对话与混合输入，353:41](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=353-41) | 固定高 249px，58×54 字母键，横向滑动字母或符号，底部指示条随位置变化。 |
+| `keyboard_panel_stateful` / `keyboard_keycap` | [即时设计原稿](https://js.design/f/a3pnSZ?p=3Qw_8jbwL0&mode=programmer) · [对话与混合输入，353:41](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=353-41) | 固定高 249px，60×60 字母键（水平步长 64、纵向步长 55），横向滑动字母或符号，底部指示条随位置变化。 |
 | 键盘按压 | 复用上述键帽和中文候选栏 280:300 | 共享控件把按键及填充面交给宿主，按压只改变填充面颜色。候选使用局部淡色反馈，滚动和命中范围保持稳定。 |
 | `KeyboardReveal` | 中文键盘 280:300、底部键盘和数字九宫格 | 面板按自身高度从底边升起，编辑区在同一进度中显现。宿主负责时间、触摸和释放。 |
 | `KeyboardReturn` | 文字与数字键盘的退出 | 键盘下沉时同步交接编辑区和调用页，调用页从键盘上方显现。 |
@@ -127,12 +127,12 @@ card_title(&b, c, b"\xE6\x94\xAF\xE6\x8C\x81\xE6\x9C\xBA\xE5\x9E\x8B\0");
 字体请求26px，目标Backend负责字体可用性；P67当前验证字体为24/28px，使用24px，差异待字体Adapter补齐。
 所有图标来自本项目Figma导出，来源见assets/keyboard/README.md。
 
-| 中文候选栏与滚动状态 | 对话输入 353:45、混合输入 353:138 | 功能行高 61px，左右语言键和退格键宽 60px，候选条宽 190px。页面保存字母、符号与候选各自的滚动位置。 |
+| 中文候选栏与滚动状态 | 对话输入 353:45、混合输入 353:138 | 功能行高 60px，左右语言键和退格键宽 60px，候选条宽 192px。页面保存字母、符号与候选各自的滚动位置。 |
 
 2026-12-10中文设计MCP受到Starter额度限制，已使用Figma+EX只读核对512×196、6px内距、4px间隔、47px键、候选区398×47、字体26/Medium。原型没有定义语言切换与候选展开；由输入页组合共享控件提供语言切换和候选分组，键盘本身保留设计候选栏。
 
 | `keyboard_editor` / `keyboard_send_action` / `keyboard_header_action` | 对话输入 353:45、混合输入 353:138 | 语言键显示当前输入法。对话页使用原 More_B，收起时保留草稿。混合输入显示三行，页头确认。 |
 
-| `numeric_keyboard_panel` | 数字输入 353:226 | 固定高 271px，三列 106px，7 至 9 在上排，底排是双宽 0 和退格，页头确认。 |
+| `numeric_keyboard_panel` | 数字输入 353:226 | 固定高 271px，三列 106×64px，7 至 9 在上排，底排是双宽 0 和退格，页头确认。 |
 
 2026-12-12 根据用户实测截图调整：NSH输出20px；44:1107单选卡固定236px文字区、为选中圆点留间隔，按换行行数增加高度（至少106px），列表调用radio_card_height并保留10px间隔。此为用户授权的溢出修正。
