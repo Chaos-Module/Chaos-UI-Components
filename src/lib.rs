@@ -2547,7 +2547,7 @@ pub unsafe fn preference_card(
     let surface = card(b, parent, CardSpec::at(6, y, height));
     if surface.is_null() { return None; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
-    label(b, surface, LabelSpec { text:p.title, size:if choices {30} else {32},
+    label(b, surface, LabelSpec { text:p.title, size:32,
         x:20, y:14, ..Default::default() });
     label(b, surface, LabelSpec { text:p.detail, size:28, color:THEME.text_dim,
         x:20, y:if choices {58} else {61}, ..Default::default() });
