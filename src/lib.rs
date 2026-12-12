@@ -2581,3 +2581,55 @@ pub unsafe fn preference_card(
     }
     Some((surface, height))
 }
+
+/// Read-only identity for a host that provides static text and images before
+/// the full styling backend is available. The caller owns the page root.
+pub struct IdentityBackend {
+    pub image: unsafe extern "C" fn(*mut c_void, *const u8) -> *mut c_void,
+    pub text: unsafe extern "C" fn(*mut c_void, *const u8) -> *mut c_void,
+    pub align: unsafe extern "C" fn(*mut c_void, u32, i32, i32),
+}
+
+/// All strings and the image path must remain valid for the page lifetime.
+pub unsafe fn identity_stack(
+    b: &IdentityBackend, parent: *mut c_void, logo: &'static [u8],
+    lines: [&'static [u8]; 3],
+) -> bool {
+    if parent.is_null() || logo.last() != Some(&0) || lines.iter().any(|s| s.last() != Some(&0)) {
+        return false;
+    }
+    let image = (b.image)(parent, logo.as_ptr());
+    if !image.is_null() {
+        (b.align)(image, ALIGN_CENTER, 0, -96);
+    }
+    let mut complete = !image.is_null();
+    for (line, y) in lines.iter().zip([0, 50, 100]) {
+        let label = (b.text)(parent, line.as_ptr());
+        if label.is_null() {
+            complete = false;
+        } else {
+            (b.align)(label, ALIGN_CENTER, 0, y);
+        }
+    }
+    complete
+}
+
+#[cfg(test)]
+#[test]
+fn identity_stack_checks_static_sources_and_centering() {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn create(p: *mut c_void, _: *const u8) -> *mut c_void { p }
+    unsafe extern "C" fn align(_: *mut c_void, a: u32, x: i32, y: i32) {
+        let index = COUNT.fetch_add(1, Ordering::Relaxed);
+        assert_eq!((a, x, y), (ALIGN_CENTER, 0, [-96, 0, 50, 100][index]));
+    }
+    let backend = IdentityBackend { image: create, text: create, align };
+    let parent = core::ptr::dangling_mut();
+    unsafe {
+        assert!(!identity_stack(&backend, parent, b"logo", [b"text\0"; 3]));
+        assert!(!identity_stack(&backend, parent, b"logo\0", [b"text"; 3]));
+        assert!(identity_stack(&backend, parent, b"logo\0", [b"text\0"; 3]));
+    }
+    assert_eq!(COUNT.load(Ordering::Relaxed), 4);
+}
