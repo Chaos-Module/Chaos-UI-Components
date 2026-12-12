@@ -855,9 +855,17 @@ impl RadioVisual {
             (b.object_add_flag)(self.ring, FLAG_HIDDEN);
             return;
         }
-        let opacity = ((255 * fraction + motion::ONE / 2) / motion::ONE) as u8;
+        // Even diameters keep both circles centered on the original pixel.
+        let grow = |start, steps| start + 2 * ((steps * fraction + motion::ONE / 2) / motion::ONE);
+        let ring_size = grow(26, 5);
+        let dot_size = grow(16, 4);
+        let opacity = (128 + (127 * fraction + motion::ONE / 2) / motion::ONE) as u8;
+        resize_radio_circle(b, self.ring, ring_size);
+        (b.object_align)(self.ring, ALIGN_RIGHT_MID, -20 - (36 - ring_size) / 2, 0);
         set_opacity(self.ring, opacity);
         if !self.dot.is_null() {
+            resize_radio_circle(b, self.dot, dot_size);
+            (b.object_align)(self.dot, ALIGN_CENTER, 0, 0);
             set_opacity(self.dot, opacity);
         }
         (b.object_clear_flag)(self.ring, FLAG_HIDDEN);
@@ -901,10 +909,14 @@ unsafe fn radio_mark(b: &Backend, surface: *mut c_void) -> RadioVisual {
 
 unsafe fn style_radio_circle(b: &Backend, object: *mut c_void, diameter: i32, color: u32) {
     (b.object_flatten)(object);
-    (b.object_set_size)(object, diameter, diameter);
-    (b.object_set_radius)(object, diameter / 2);
+    resize_radio_circle(b, object, diameter);
     (b.object_set_bg)(object, color);
     (b.object_clear_flag)(object, FLAG_SCROLLABLE | FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
+}
+
+unsafe fn resize_radio_circle(b: &Backend, object: *mut c_void, diameter: i32) {
+    (b.object_set_size)(object, diameter, diameter);
+    (b.object_set_radius)(object, diameter / 2);
 }
 
 /// Two lines measured from Figma, not a settings-specific business widget.
