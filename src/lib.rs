@@ -705,6 +705,14 @@ pub unsafe fn viewer_image(b: &Backend, images: &ImageBackend, parent: *mut c_vo
 /// exported trash glyphs and a single explicit destructive confirmation.
 pub unsafe fn delete_confirmation(b: &Backend, images: &ImageBackend, parent: *mut c_void,
     small: *const c_void, large: *const c_void, on_confirm: Option<unsafe extern "C" fn(*mut c_void)>) {
+    named_delete_confirmation(b,images,parent,small,large,on_confirm,"确认删除吗\0".as_bytes(),32);
+}
+
+/// P67 85:274 / 85:296 share the native delete action and 128px symbol.
+/// The caller supplies the localized question with an explicit name line.
+pub unsafe fn named_delete_confirmation(b:&Backend, images:&ImageBackend, parent:*mut c_void,
+    small:*const c_void,large:*const c_void,on_confirm:Option<unsafe extern "C" fn(*mut c_void)>,
+    question:&[u8],size:i32) {
     let button = card(b, parent, CardSpec {x:258,y:6,w:72,h:72});
     if !button.is_null() {
         (b.object_set_radius)(button,36); (b.object_set_bg)(button,THEME.danger);
@@ -716,7 +724,7 @@ pub unsafe fn delete_confirmation(b: &Backend, images: &ImageBackend, parent: *m
     if !tile.is_null() && !large.is_null() {
         let icon=(images.create)(tile,large); if !icon.is_null() {(b.object_align)(icon,ALIGN_CENTER,0,0);}
     }
-    label(b,parent,LabelSpec {text:"确认删除吗\0".as_bytes(),size:32,y:300,centered:true,..Default::default()});
+    label(b,parent,LabelSpec {text:question,size,y:300,centered:true,..Default::default()});
 }
 
 pub struct ToggleCard {
