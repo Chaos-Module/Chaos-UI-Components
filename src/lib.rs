@@ -54,12 +54,16 @@ pub struct Theme {
     pub header_h: i32,
 }
 
-#[cfg(feature = "display-432x514")]
-const DISPLAY: (i32, i32) = (432, 514);
 #[cfg(not(feature = "display-432x514"))]
-const DISPLAY: (i32, i32) = (336, 480);
-
+pub const THEME: Theme = BASE_THEME;
+#[cfg(feature = "display-432x514")]
 pub const THEME: Theme = Theme {
+    screen_w: 432, screen_h: 514,
+    card_w: 432 - 2 * BASE_THEME.card_x,
+    btn_w: 432 - 2 * BASE_THEME.btn_x,
+    ..BASE_THEME
+};
+const BASE_THEME: Theme = Theme {
     bg: 0x000000,
     surface: 0x262626,
     surface_alt: 0x3A3A3C,
@@ -75,13 +79,13 @@ pub const THEME: Theme = Theme {
     font_button: 32,
     font_body: 28,
 
-    screen_w: DISPLAY.0,
-    screen_h: DISPLAY.1,
+    screen_w: 336,
+    screen_h: 480,
     card_x: 6,
-    card_w: DISPLAY.0 - 12,
+    card_w: 324,
     card_radius: 36,
     btn_x: 12,
-    btn_w: DISPLAY.0 - 24,
+    btn_w: 312,
     btn_h: 70,
     sw_w: 78,
     sw_h: 50,
@@ -698,6 +702,14 @@ pub unsafe fn viewer_image(b: &Backend, images: &ImageBackend, parent: *mut c_vo
 /// exported trash glyphs and a single explicit destructive confirmation.
 pub unsafe fn delete_confirmation(b: &Backend, images: &ImageBackend, parent: *mut c_void,
     small: *const c_void, large: *const c_void, on_confirm: Option<unsafe extern "C" fn(*mut c_void)>) {
+    named_delete_confirmation(b,images,parent,small,large,on_confirm,"确认删除吗\0".as_bytes(),32);
+}
+
+/// P67 85:274 / 85:296 share the native delete action and 128px symbol.
+/// The caller supplies the localized question with an explicit name line.
+pub unsafe fn named_delete_confirmation(b:&Backend, images:&ImageBackend, parent:*mut c_void,
+    small:*const c_void,large:*const c_void,on_confirm:Option<unsafe extern "C" fn(*mut c_void)>,
+    question:&[u8],size:i32) {
     let button = card(b, parent, CardSpec {x:THEME.screen_w - 78,y:6,w:72,h:72});
     if !button.is_null() {
         (b.object_set_radius)(button,36); (b.object_set_bg)(button,THEME.danger);
@@ -709,7 +721,7 @@ pub unsafe fn delete_confirmation(b: &Backend, images: &ImageBackend, parent: *m
     if !tile.is_null() && !large.is_null() {
         let icon=(images.create)(tile,large); if !icon.is_null() {(b.object_align)(icon,ALIGN_CENTER,0,0);}
     }
-    label(b,parent,LabelSpec {text:"确认删除吗\0".as_bytes(),size:32,y:300,centered:true,..Default::default()});
+    label(b,parent,LabelSpec {text:question,size,y:300,centered:true,..Default::default()});
 }
 
 pub struct ToggleCard {
