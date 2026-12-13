@@ -2614,6 +2614,28 @@ pub unsafe fn identity_stack(
     complete
 }
 
+/// RW6 Core's first native page. This uses the small identity backend while
+/// the .031 style table is still pending. The header image supplies the
+/// verified 432px shell controls and all text remains caller-owned.
+pub unsafe fn rw6_core_home(
+    b: &IdentityBackend, parent: *mut c_void, header: &'static [u8],
+    title: &'static [u8], cards: [&'static [u8]; 3], section: &'static [u8],
+    actions: [&'static [u8]; 3],
+) -> bool {
+    if parent.is_null() || header.last() != Some(&0) || title.last() != Some(&0)
+        || cards.iter().chain(actions.iter()).any(|s| s.last() != Some(&0))
+        || section.last() != Some(&0) { return false; }
+    let image = (b.image)(parent, header.as_ptr());
+    if !image.is_null() { (b.align)(image, ALIGN_TOP_LEFT, 0, 0); }
+    let mut complete = !image.is_null();
+    for (line, y) in [(title, 38), (cards[0], 103), (cards[1], 225), (cards[2], 347),
+                       (section, 469), (actions[0], 516), (actions[1], 598), (actions[2], 680)] {
+        let label = (b.text)(parent, line.as_ptr());
+        if label.is_null() { complete = false; } else { (b.align)(label, ALIGN_TOP_LEFT, 20, y); }
+    }
+    complete
+}
+
 #[cfg(test)]
 #[test]
 fn identity_stack_checks_static_sources_and_centering() {
@@ -2632,4 +2654,21 @@ fn identity_stack_checks_static_sources_and_centering() {
         assert!(identity_stack(&backend, parent, b"logo\0", [b"text\0"; 3]));
     }
     assert_eq!(COUNT.load(Ordering::Relaxed), 4);
+}
+
+#[cfg(test)]
+#[test]
+fn rw6_core_home_checks_the_p65_order_and_positions() {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    unsafe extern "C" fn image(p: *mut c_void, _: *const u8) -> *mut c_void { p }
+    unsafe extern "C" fn text(p: *mut c_void, _: *const u8) -> *mut c_void { p }
+    unsafe extern "C" fn align(_: *mut c_void, _: u32, _: i32, y: i32) {
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(y, [38, 103, 225, 347, 469, 516, 598, 680][n]);
+    }
+    let b = IdentityBackend { image, text, align };
+    assert!(unsafe { rw6_core_home(&b, core::ptr::dangling_mut(), b"header\0", b"Chaos\0",
+        [b"CPU\0", b"RAM\0", "存储\0".as_bytes()], "工具\0".as_bytes(),
+        ["美化\0".as_bytes(), "应用\0".as_bytes(), "更多\0".as_bytes()]) });
 }
