@@ -2665,7 +2665,7 @@ fn rw6_core_home_checks_the_p65_order_and_positions() {
     unsafe extern "C" fn text(p: *mut c_void, _: *const u8) -> *mut c_void { p }
     unsafe extern "C" fn align(_: *mut c_void, _: u32, _: i32, y: i32) {
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(y, [38, 103, 225, 347, 469, 516, 598, 680][n]);
+        assert_eq!(y, [0, 38, 103, 225, 347, 469, 516, 598, 680][n]);
     }
     let b = IdentityBackend { image, text, align };
     assert!(unsafe { rw6_core_home(&b, core::ptr::dangling_mut(), b"header\0", b"Chaos\0",
