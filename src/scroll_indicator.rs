@@ -1,9 +1,10 @@
 //! Drawing and geometry for a vertical scroll indicator. The host owns events,
 //! visibility timing and its backend's floating-object flag.
 
+use crate::{
+    Backend, ALIGN_TOP_LEFT, FLAG_CLICKABLE, FLAG_EVENT_BUBBLE, FLAG_HIDDEN, FLAG_SCROLLABLE, THEME,
+};
 use core::ffi::c_void;
-use crate::{Backend, ALIGN_TOP_LEFT, FLAG_CLICKABLE, FLAG_EVENT_BUBBLE, FLAG_HIDDEN,
-    FLAG_SCROLLABLE, THEME};
 
 const WIDTH: i32 = 14;
 const INSET: i32 = 2;
@@ -19,11 +20,15 @@ pub struct ScrollIndicator {
 impl ScrollIndicator {
     pub unsafe fn create(b: &Backend, parent: *mut c_void, floating: u32) -> Option<Self> {
         let track = (b.object_create)(parent);
-        if track.is_null() { return None; }
+        if track.is_null() {
+            return None;
+        }
         (b.object_add_flag)(track, FLAG_HIDDEN | floating);
         style(b, track, THEME.surface_alt, WIDTH / 2);
         let thumb = (b.object_create)(track);
-        if thumb.is_null() { return None; }
+        if thumb.is_null() {
+            return None;
+        }
         style(b, thumb, THEME.text, (WIDTH - INSET * 2) / 2);
         Some(Self { track, thumb })
     }
@@ -36,7 +41,12 @@ impl ScrollIndicator {
         };
         (b.object_set_size)(self.track, WIDTH, track);
         let y_on_screen = ((viewport - track - THEME.header_h) / 2).max(0);
-        (b.object_align)(self.track, ALIGN_TOP_LEFT, THEME.screen_w - WIDTH - 7, y_on_screen);
+        (b.object_align)(
+            self.track,
+            ALIGN_TOP_LEFT,
+            THEME.screen_w - WIDTH - 7,
+            y_on_screen,
+        );
         (b.object_set_size)(self.thumb, WIDTH - INSET * 2, height);
         (b.object_align)(self.thumb, ALIGN_TOP_LEFT, INSET, y);
         true
@@ -67,7 +77,9 @@ fn geometry(viewport: i32, position: i32, remaining: i32) -> Option<(i32, i32, i
     let viewport = viewport.clamp(0, THEME.screen_h);
     let track = (viewport - 24).min(MAX_TRACK);
     let span = track - INSET * 2;
-    if extent <= 0 || span <= MIN_THUMB { return None; }
+    if extent <= 0 || span <= MIN_THUMB {
+        return None;
+    }
     let normal = span * viewport / (viewport + extent);
     let (offset, height) = elastic_thumb(span, normal, MIN_THUMB, position, extent);
     Some((track, INSET + offset, height))
@@ -75,7 +87,13 @@ fn geometry(viewport: i32, position: i32, remaining: i32) -> Option<(i32, i32, i
 
 /// Follow the native drag and recoil, including an interrupted bounce. No
 /// second timer or easing curve. Keep the outside edge pinned during stretch.
-pub(super) fn elastic_thumb(span: i32, normal: i32, min: i32, position: i32, extent: i32) -> (i32, i32) {
+pub(super) fn elastic_thumb(
+    span: i32,
+    normal: i32,
+    min: i32,
+    position: i32,
+    extent: i32,
+) -> (i32, i32) {
     let clamped = position.clamp(0, extent);
     let over = position.saturating_sub(clamped).saturating_abs() / 2;
     let length = normal.saturating_sub(over).clamp(min, span - 1);

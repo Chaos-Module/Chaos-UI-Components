@@ -59,7 +59,11 @@ fn milliseconds(value: i64) -> i64 {
         }
     }
     let result = (((high / 1_000) as u64) << 32 | quotient as u64) as i64;
-    if value < 0 { -result } else { result }
+    if value < 0 {
+        -result
+    } else {
+        result
+    }
 }
 
 /// A critically damped spring. Position and velocity use Q15 fixed point,
@@ -76,7 +80,12 @@ pub struct Spring {
 
 impl Spring {
     pub const fn new(value: i32) -> Self {
-        Self { value: value as i64, target: value as i64, velocity: 0, omega: 25 * ONE as i64 }
+        Self {
+            value: value as i64,
+            target: value as i64,
+            velocity: 0,
+            omega: 25 * ONE as i64,
+        }
     }
 
     pub const fn value(&self) -> i32 {
@@ -131,16 +140,17 @@ impl Spring {
             let dt = step as i64;
             let x = self.omega as i32 * step as i32 / 1_000;
             let x2 = x * x / ONE;
-            let denominator = ONE + x + x2 / 2
-                + x2 * x / (6 * ONE) + x2 * x2 / (24 * ONE);
+            let denominator = ONE + x + x2 / 2 + x2 * x / (6 * ONE) + x2 * x2 / (24 * ONE);
             // ONE squared fits i32, so Cortex-M33 uses its native division.
             let decay = ((ONE * ONE) / denominator) as i64;
             let displacement = self.value - self.target;
             let coefficient = self.velocity + ((self.omega * displacement) >> 15);
-            self.value = (self.target + (((displacement + milliseconds(coefficient * dt)) * decay) >> 15))
+            self.value = (self.target
+                + (((displacement + milliseconds(coefficient * dt)) * decay) >> 15))
                 .clamp(i32::MIN as i64, i32::MAX as i64);
-            self.velocity = ((self.velocity - milliseconds(((self.omega * coefficient) >> 15) * dt))
-                * decay) >> 15;
+            self.velocity =
+                ((self.velocity - milliseconds(((self.omega * coefficient) >> 15) * dt)) * decay)
+                    >> 15;
             // Quantized substeps can rest within a fraction of a pixel. These
             // thresholds are below 1/1000 position unit and 1/64 unit/second.
             if (self.value - self.target).abs() < (ONE / 1_024) as i64
@@ -200,7 +210,9 @@ pub struct Tracks<const N: usize> {
 }
 
 impl<const N: usize> Default for Tracks<N> {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<const N: usize> Tracks<N> {
@@ -218,26 +230,37 @@ impl<const N: usize> Tracks<N> {
         if key.owner.page == 0 || key.object == 0 {
             return false;
         }
-        if let Some(track) = self.entries.iter_mut().flatten().find(|track| track.key == key) {
+        if let Some(track) = self
+            .entries
+            .iter_mut()
+            .flatten()
+            .find(|track| track.key == key)
+        {
             track.spring.retarget(to, preset, mode);
             return true;
         }
         let mut spring = Spring::new(from);
         spring.retarget(to, preset, mode);
-        let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else { return false; };
+        let Some(slot) = self.entries.iter_mut().find(|slot| slot.is_none()) else {
+            return false;
+        };
         *slot = Some(Track { key, spring });
         true
     }
 
     pub fn cancel_owner(&mut self, owner: Owner) {
         for slot in &mut self.entries {
-            if slot.is_some_and(|track| track.key.owner == owner) { *slot = None; }
+            if slot.is_some_and(|track| track.key.owner == owner) {
+                *slot = None;
+            }
         }
     }
 
     pub fn cancel_object(&mut self, object: usize) {
         for slot in &mut self.entries {
-            if slot.is_some_and(|track| track.key.object == object) { *slot = None; }
+            if slot.is_some_and(|track| track.key.object == object) {
+                *slot = None;
+            }
         }
     }
 
@@ -248,9 +271,14 @@ impl<const N: usize> Tracks<N> {
         let mut count = 0;
         for slot in &mut self.entries {
             if let Some(track) = slot {
-                frames[count] = Some(Frame { key: track.key, value: track.spring.advance(elapsed_ms) });
+                frames[count] = Some(Frame {
+                    key: track.key,
+                    value: track.spring.advance(elapsed_ms),
+                });
                 count += 1;
-                if !track.spring.active() { *slot = None; }
+                if !track.spring.active() {
+                    *slot = None;
+                }
             }
         }
         count
@@ -291,8 +319,12 @@ mod tests {
         let mut fast = Spring::new(0);
         fast.retarget(ONE, Preset::Navigation, Mode::Full);
         let mut slow = fast;
-        for _ in 0..20 { fast.advance(16); }
-        for _ in 0..10 { slow.advance(32); }
+        for _ in 0..20 {
+            fast.advance(16);
+        }
+        for _ in 0..10 {
+            slow.advance(32);
+        }
         assert!((fast.value() - slow.value()).abs() < 4);
         assert!((fast.velocity() - slow.velocity()).abs() < 4);
     }
@@ -328,7 +360,9 @@ mod tests {
     fn full_fixed_point_range_and_color_endpoints_are_bounded() {
         let mut spring = Spring::new(i32::MIN);
         spring.retarget(i32::MAX, Preset::Press, Mode::Full);
-        for _ in 0..200 { spring.advance(16); }
+        for _ in 0..200 {
+            spring.advance(16);
+        }
         spring.advance(4_000);
         assert_eq!(spring.value(), i32::MAX);
         assert_eq!(mix_color(0, 0xffffff, ONE / 2), 0x808080);
@@ -338,15 +372,34 @@ mod tests {
 
     #[test]
     fn millisecond_conversion_matches_signed_division_at_word_boundaries() {
-        for value in [i64::MIN, -i64::MAX, -(u32::MAX as i64), -1_001, -1, 0,
-            1, 999, 1_000, 1_001, u32::MAX as i64, u32::MAX as i64 + 1, i64::MAX]
-        {
+        for value in [
+            i64::MIN,
+            -i64::MAX,
+            -(u32::MAX as i64),
+            -1_001,
+            -1,
+            0,
+            1,
+            999,
+            1_000,
+            1_001,
+            u32::MAX as i64,
+            u32::MAX as i64 + 1,
+            i64::MAX,
+        ] {
             assert_eq!(milliseconds(value), value / 1_000);
         }
     }
 
     fn key(generation: u32, object: usize) -> Key {
-        Key { owner: Owner { page: 1, generation }, object, property: 0 }
+        Key {
+            owner: Owner {
+                page: 1,
+                generation,
+            },
+            object,
+            property: 0,
+        }
     }
 
     #[test]
