@@ -4000,4 +4000,5 @@ fn identity_stack_checks_static_sources_and_centering() {
 
 #[cfg(feature = "display-432x514")]
 pub mod watch;
+#[cfg(feature = "display-432x514")]
 pub use watch::*;
