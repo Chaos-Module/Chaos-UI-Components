@@ -100,8 +100,9 @@ pub unsafe fn layout_selector(
         // 像素数据写入后刷新 D-cache，确保 GPU 读到最新内容
         flush(PIXELS[index].0.as_ptr().cast(), 110592);
         // 构建 LVGL9 图像描述符
+        // 0x11019 = 预乘 BGRA8888，与 s541 RLE 资产格式匹配（同 fan.rs）
         DESCS[index].0 = [
-            0x1019,                                     // CF_TRUE_COLOR_ALPHA
+            0x11019,                                    // pre-multiplied BGRA8888
             (96u32 << 16) | 288u32,                    // height<<16 | width
             288u32 * 4,                                 // stride (bytes per row)
             288u32 * 96 * 4,                            // total data size
