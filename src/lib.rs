@@ -59,7 +59,7 @@ pub const THEME: Theme = BASE_THEME;
 #[cfg(feature = "display-432x514")]
 pub const THEME: Theme = Theme {
     screen_w: 432, screen_h: 514,
-    card_w: 432 - 2 * BASE_THEME.card_x,
+    card_x: 15, card_w: 403, header_h: 110,
     btn_w: 432 - 2 * BASE_THEME.btn_x,
     ..BASE_THEME
 };
@@ -263,14 +263,14 @@ pub unsafe fn about_brand_card(
     product: &[u8],
     version: &[u8],
 ) -> *mut c_void {
-    let surface = card(b, parent, CardSpec::at(6, y, 221));
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, 221));
     if surface.is_null() { return surface; }
     label(b, surface, LabelSpec { text: product, size: 36, color: THEME.text, x: 20, y: 24, centered: false });
     label(b, surface, LabelSpec { text: version, size: 32, color: THEME.text_dim, x: 20, y: 78, centered: false });
     let image = (images.create)(surface, logo);
     if !image.is_null() {
         (b.object_set_size)(image, 96, 96);
-        (b.object_align)(image, ALIGN_TOP_LEFT, 208, 109);
+        (b.object_align)(image, ALIGN_TOP_LEFT, if cfg!(feature="display-432x514") { 298 } else { 208 }, 109);
     }
     surface
 }
@@ -554,7 +554,7 @@ pub unsafe fn page_slide_x(b: &Backend, surface: *mut c_void, position: i32) {
 pub unsafe fn section_heading(b: &Backend, parent: *mut c_void, y: i32,
     title: &[u8]) -> *mut c_void {
     label(b, parent, LabelSpec {text:title, size:THEME.font_title,
-        color:THEME.text, x:20, y, centered:false})
+        color:THEME.text, x:if cfg!(feature="display-432x514") {35} else {20}, y, centered:false})
 }
 
 /// Transparent, non-interactive layout space extending a list's scroll range.
@@ -671,7 +671,7 @@ pub struct ImageBackend {
 }
 
 pub unsafe fn viewer_panel(b: &Backend, parent: *mut c_void, y: i32, height: i32) -> *mut c_void {
-    let surface = card(b, parent, CardSpec::at(6, y, height.max(480)));
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height.max(480)));
     if !surface.is_null() { (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_SCROLLABLE | FLAG_EVENT_BUBBLE); }
     surface
 }
@@ -1259,7 +1259,7 @@ unsafe fn info_card_text(
     b: &Backend, parent: *mut c_void, spec: InfoCardSpec<'_>, title_lines: u16, value_lines: u16,
 ) -> InfoCard {
     let extra_title_height = INFO_TITLE_LINE * i32::from(title_lines - 1);
-    let surface = card(b, parent, CardSpec::at(6, spec.y, info_card_height(value_lines) + extra_title_height));
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, spec.y, info_card_height(value_lines) + extra_title_height));
     if surface.is_null() { return InfoCard { surface, title: surface, value: surface }; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     let title = label(b, surface, LabelSpec {
@@ -1289,7 +1289,7 @@ unsafe fn bind_card_click(b: &Backend, surface: *mut c_void, on_click: unsafe ex
 /// Fixed five-line contributor block; names are content owned by the caller.
 pub unsafe fn contributors_card(b: &Backend, parent: *mut c_void, y: i32,
     title: &[u8], names: [&[u8]; 5]) -> *mut c_void {
-    let surface = card(b, parent, CardSpec::at(6,y,256));
+    let surface = card(b, parent, CardSpec::at(THEME.card_x,y,256));
     if surface.is_null() { return surface; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     label(b,surface,LabelSpec { text:title,size:32,color:THEME.text,x:20,y:14,centered:false });
@@ -1344,13 +1344,13 @@ mod wrapping_tests {
     #[test]
     fn display_preserves_design_margins_and_control_sizes() {
         let expected = if cfg!(feature = "display-432x514") {
-            (432, 514, 420, 380, 408)
+            (432, 514, 403, 363, 408)
         } else {
             (336, 480, 324, 284, 312)
         };
-        assert_eq!((THEME.screen_w, THEME.screen_h, CardSpec::at(6, 92, 112).w,
+        assert_eq!((THEME.screen_w, THEME.screen_h, CardSpec::at(THEME.card_x, 92, 112).w,
                     INFO_CARD_WIDTH, THEME.btn_w), expected);
-        assert_eq!((THEME.header_h, THEME.card_radius, THEME.font_title), (80, 36, 32));
+        assert_eq!((THEME.header_h, THEME.card_radius, THEME.font_title), (if cfg!(feature="display-432x514") {110} else {80}, 36, 32));
         assert_eq!(RADIO_TEXT_WIDTH + 12 + 36 + 40, THEME.card_w);
     }
     #[test]
@@ -1400,8 +1400,7 @@ mod wrapping_tests {
         let wrapped = wrap_card_text(b"p67-long-file-name-with-a-complete-extension.txt\0", INFO_TITLE_SIZE).unwrap();
         let end = wrapped.bytes.iter().position(|&byte| byte == 0).unwrap();
         let expected = match INFO_CARD_WIDTH {
-            284 => "p67-long-file-\nname-with-a-\ncomplete-\nextension.txt",
-            380 => "p67-long-file-name-\nwith-a-complete-\nextension.txt",
+            284 | 363 => "p67-long-file-\nname-with-a-\ncomplete-\nextension.txt",
             _ => panic!("missing width fixture"),
         };
         assert_eq!(core::str::from_utf8(&wrapped.bytes[..end]).unwrap(), expected);
@@ -2381,7 +2380,7 @@ pub unsafe fn card_readout(b: &OverlayBackend, parent: *mut c_void, spec: Readou
 pub const fn home_readout_height(progress:bool)->i32 {if progress {125}else{112}}
 pub unsafe fn home_readout_card(b:&Backend,overlay:&OverlayBackend,parent:*mut c_void,
     y:i32,title:&[u8],progress:bool)->CardReadout {
-    let surface=card(b,parent,CardSpec::at(7,y,home_readout_height(progress)));
+    let surface=card(b,parent,CardSpec::at(if cfg!(feature="display-432x514") { THEME.card_x } else { 7 },y,home_readout_height(progress)));
     if surface.is_null() {return CardReadout {value:surface,progress:surface};}
     label(b,surface,LabelSpec {text:title,size:32,color:THEME.text,x:20,y:14,centered:false});
     card_readout(overlay,surface,ReadoutSpec {x:20,y:61,
@@ -2515,7 +2514,7 @@ pub unsafe fn row(
 /// Fixed-height output viewport from Figma NSH 85:45. Paging/history belongs
 /// to the caller; child text is clipped inside the rounded surface.
 pub unsafe fn fixed_text_panel(b:&Backend,parent:*mut c_void,y:i32,height:i32,text:&[u8])->*mut c_void {
-    let panel=card(b,parent,CardSpec::at(6,y,height));
+    let panel=card(b,parent,CardSpec::at(THEME.card_x,y,height));
     if panel.is_null() {return panel;}
     let viewport=(b.object_create)(panel);
     if viewport.is_null() {return panel;}
@@ -2556,7 +2555,7 @@ pub unsafe fn preference_card(
         (false, 3) => (282, 184),
         _ => return None,
     };
-    let surface = card(b, parent, CardSpec::at(6, y, height));
+    let surface = card(b, parent, CardSpec::at(THEME.card_x, y, height));
     if surface.is_null() { return None; }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE | FLAG_EVENT_BUBBLE);
     label(b, surface, LabelSpec { text:p.title, size:32,
@@ -2626,28 +2625,6 @@ pub unsafe fn identity_stack(
     complete
 }
 
-/// RW6 Core's first native page. This uses the small identity backend while
-/// the .031 style table is still pending. The header image supplies the
-/// verified 432px shell controls and all text remains caller-owned.
-pub unsafe fn rw6_core_home(
-    b: &IdentityBackend, parent: *mut c_void, header: &'static [u8],
-    title: &'static [u8], cards: [&'static [u8]; 3], section: &'static [u8],
-    actions: [&'static [u8]; 3],
-) -> bool {
-    if parent.is_null() || header.last() != Some(&0) || title.last() != Some(&0)
-        || cards.iter().chain(actions.iter()).any(|s| s.last() != Some(&0))
-        || section.last() != Some(&0) { return false; }
-    let image = (b.image)(parent, header.as_ptr());
-    if !image.is_null() { (b.align)(image, ALIGN_TOP_LEFT, 0, 0); }
-    let mut complete = !image.is_null();
-    for (line, y) in [(title, 38), (cards[0], 103), (cards[1], 225), (cards[2], 347),
-                       (section, 469), (actions[0], 516), (actions[1], 598), (actions[2], 680)] {
-        let label = (b.text)(parent, line.as_ptr());
-        if label.is_null() { complete = false; } else { (b.align)(label, ALIGN_TOP_LEFT, 20, y); }
-    }
-    complete
-}
-
 #[cfg(test)]
 #[test]
 fn identity_stack_checks_static_sources_and_centering() {
@@ -2668,19 +2645,7 @@ fn identity_stack_checks_static_sources_and_centering() {
     assert_eq!(COUNT.load(Ordering::Relaxed), 4);
 }
 
-#[cfg(test)]
-#[test]
-fn rw6_core_home_checks_the_p65_order_and_positions() {
-    use core::sync::atomic::{AtomicUsize, Ordering};
-    static COUNT: AtomicUsize = AtomicUsize::new(0);
-    unsafe extern "C" fn image(p: *mut c_void, _: *const u8) -> *mut c_void { p }
-    unsafe extern "C" fn text(p: *mut c_void, _: *const u8) -> *mut c_void { p }
-    unsafe extern "C" fn align(_: *mut c_void, _: u32, _: i32, y: i32) {
-        let n = COUNT.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(y, [0, 38, 103, 225, 347, 469, 516, 598, 680][n]);
-    }
-    let b = IdentityBackend { image, text, align };
-    assert!(unsafe { rw6_core_home(&b, core::ptr::dangling_mut(), b"header\0", b"Chaos\0",
-        [b"CPU\0", b"RAM\0", "存储\0".as_bytes()], "工具\0".as_bytes(),
-        ["美化\0".as_bytes(), "应用\0".as_bytes(), "更多\0".as_bytes()]) });
-}
+#[cfg(feature = "display-432x514")]
+mod watch;
+#[cfg(feature = "display-432x514")]
+pub use watch::*;
