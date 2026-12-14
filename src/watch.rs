@@ -74,7 +74,7 @@ pub unsafe fn metric_card(
     b: &Backend,
     parent: *mut c_void,
     y: i32,
-    title: &'static [u8],
+    title: &[u8],
     bar: bool,
 ) -> MetricCard {
     let surface = card(
@@ -90,7 +90,17 @@ pub unsafe fn metric_card(
         return result;
     }
     (b.object_clear_flag)(surface, FLAG_CLICKABLE);
-    card_title(b, surface, title);
+    label(
+        b,
+        surface,
+        LabelSpec {
+            text: title,
+            size: THEME.font_card,
+            x: 20,
+            y: 14,
+            ..LabelSpec::default()
+        },
+    );
     result.value = card_value(b, surface, b"--\0");
     if bar {
         let rail = CardSpec {
