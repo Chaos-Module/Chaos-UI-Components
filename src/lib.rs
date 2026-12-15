@@ -13,6 +13,7 @@
 
 use core::ffi::c_void;
 pub mod floating;
+pub mod cursor;
 mod editor;
 pub use editor::{edit_button, CardDrag, DropTarget, EditCard, EditKind, EDIT_BUTTON_HEIGHT, EDIT_GAP};
 mod selector;
