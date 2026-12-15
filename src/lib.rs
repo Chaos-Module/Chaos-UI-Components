@@ -1398,19 +1398,20 @@ fn native_line_end(value: &str, font_size: i32, width: i32) -> usize {
 }
 
 fn card_line_end(value: &str, font_size: i32, width: i32) -> usize {
-    let limit = width * 10;
+    let limit = width * 20;
     let mut width = 0;
     let mut separator = None;
     for (index, character) in value.char_indices() {
-        // Conservative MiSans advances in tenths of an em, including a margin
-        // for the medium weight and integer rendering on the band.
+        // MiSans Medium parentheses advance 0.321 em. Round up to 7/20
+        // so a closing parenthesis can share the line with the title.
         width += match character {
-            'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' => 4,
-            ' ' | '-' | '_' | '/' | '\\' | '(' | ')' | 'f' | 'r' | 't' => 5,
-            'm' | 'w' | 'M' | 'W' | '@' | '%' => 11,
-            'A'..='Z' => 9,
-            ' '..='~' => 7,
-            _ => 11,
+            'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' => 8,
+            ' ' | '-' | '_' | '/' | '\\' | 'f' | 'r' | 't' => 10,
+            '(' | ')' => 7,
+            'm' | 'w' | 'M' | 'W' | '@' | '%' => 22,
+            'A'..='Z' => 18,
+            ' '..='~' => 14,
+            _ => 22,
         } * font_size;
         if width > limit {
             return separator.unwrap_or(index);
@@ -1863,6 +1864,7 @@ mod wrapping_tests {
             assert!(radio_card_height(input.as_bytes()) >= i32::from(wrapped.lines) * 42 + 48);
         }
         assert_eq!(radio_card_height(b"M2553B1\0"), 106);
+        assert_eq!(radio_card_height("官方(关闭模糊)\0".as_bytes()), 106);
     }
     #[test]
     fn viewer_wrapping_preserves_whitespace_and_utf8() {
