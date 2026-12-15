@@ -255,3 +255,93 @@ impl DropTarget {
         }
     }
 }
+
+/// A scroll and a held card are mutually exclusive until the next press.
+/// Time is supplied by the host, so this remains deterministic at low FPS.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CardDrag {
+    origin: (i32, i32),
+    started: u32,
+    scroll: i32,
+    offset: i32,
+    pub position: (i32, i32),
+    pub held: bool,
+}
+impl CardDrag {
+    pub const HOLD_MS: u32 = 340;
+    pub fn start(at: (i32, i32), now: u32, scroll: i32, row_top: i32) -> Self {
+        Self {
+            origin: at,
+            started: now,
+            scroll,
+            offset: at.1 + scroll - row_top,
+            position: at,
+            held: false,
+        }
+    }
+    /// False means that scrolling or swiping has won. Discard the session.
+    pub fn update(&mut self, point: (i32, i32), now: u32, scroll: i32) -> bool {
+        if !self.held {
+            if point.0.abs_diff(self.origin.0) > 12
+                || point.1.abs_diff(self.origin.1) > 12
+                || scroll.abs_diff(self.scroll) > 3
+            {
+                return false;
+            }
+            self.held = now.wrapping_sub(self.started) >= Self::HOLD_MS;
+        }
+        self.position = point;
+        true
+    }
+    pub fn floating_y(&self, height: i32) -> i32 {
+        (self.position.1 - self.offset).clamp(
+            THEME.header_h,
+            (THEME.screen_h - height).max(THEME.header_h),
+        )
+    }
+    /// Maximum 18 px per 30 ms tick, with a gradual start at each edge.
+    pub fn scroll_step(&self) -> i32 {
+        if !self.held {
+            return 0;
+        }
+        let top = THEME.header_h + 54 - self.position.1;
+        let bottom = self.position.1 - (THEME.screen_h - 54);
+        (bottom.max(0) - top.max(0)).clamp(-54, 54) / 3
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn more_corners_are_distinct_and_pins_are_idempotent() {
+        assert_eq!(EditKind::Tool { pinned: false }.badges(), (true, true));
+        assert_eq!(EditKind::Tool { pinned: true }.badges(), (false, true));
+        assert_eq!(EditKind::Hidden.badges(), (true, false));
+        assert_eq!(EditKind::Home { removable: true }.badges(), (false, true));
+        assert_eq!(EditKind::Home { removable: false }.badges(), (false, false));
+        assert!(THEME.card_w > 2 * (9 + BADGE));
+    }
+    #[test]
+    fn drag_does_not_steal_scroll_or_swipe() {
+        let mut d = CardDrag::start((175, 205), 15, 100, 244);
+        assert!(!d.update((162, 205), 16, 100));
+        assert!(!d.update((175, 225), 500, 100));
+        assert!(!d.update((175, 207), 500, 106));
+        assert!(!d.held);
+    }
+    #[test]
+    fn long_press_survives_clock_wrap_and_tracks_both_edges() {
+        let mut d = CardDrag::start((120, 205), u32::MAX - 50, 100, 244);
+        assert!(d.update((120, 205), 265, 100) && !d.held);
+        assert!(d.update((120, 205), 290, 100) && d.held);
+        assert_eq!(d.floating_y(106), 144);
+        assert_eq!(d.scroll_step(), 0);
+        assert!(d.update((122, 0), 300, 70));
+        assert_eq!(d.floating_y(106), THEME.header_h);
+        assert_eq!(d.scroll_step(), -18);
+        assert!(d.update((129, THEME.screen_h), 325, 75));
+        assert_eq!(d.scroll_step(), 18);
+        assert_eq!(d.floating_y(106), THEME.screen_h - 106);
+    }
+}
