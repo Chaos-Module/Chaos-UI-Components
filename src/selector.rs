@@ -78,11 +78,11 @@ pub unsafe fn layout_selector(
             return None;
         }
         frame.descriptor = [
-            0x11019,                            // pre-multiplied BGRA8888（同 fan.rs）
-            (96u32 << 16) | 288u32,            // height<<16 | width
-            288u32 * 4,                         // stride
-            288u32 * 96 * 4,                    // data size
-            frame.pixels.as_ptr() as u32,      // pixel data pointer
+            0x11019,                      // pre-multiplied BGRA8888（同 fan.rs）
+            (96u32 << 16) | 288u32,       // height<<16 | width
+            288u32 * 4,                   // stride
+            288u32 * 96 * 4,              // data size
+            frame.pixels.as_ptr() as u32, // pixel data pointer
             0,
             0,
         ];
@@ -116,8 +116,61 @@ pub unsafe fn layout_selector(
         (b.object_flatten)(obj);
         (b.object_set_size)(obj, 83, 83);
         (b.object_align)(obj, ALIGN_TOP_LEFT, 6 + 96 * i as i32, 6);
-        (b.object_add_flag)(obj, 0x8000); // LV_OBJ_FLAG_GESTURE_BUBBLE
+        (b.object_clear_flag)(obj, 0x0010);
+        (b.object_add_flag)(obj, FLAG_FLOATING | 0x8000 | 2); // bubble gestures, accept clicks
         *cell = obj;
     }
     Some(cells)
+}
+
+const OUTLINE: &[u8; 288 * 96] = include_bytes!("../assets/s541/background.alpha");
+
+/// Composite beneath the immutable foreground artwork. Input is a 4:1
+/// sample of an already filtered background, never a screenshot of this bar.
+pub fn selector_glass(samples: &[u32; 72 * 24], dst: &mut [u32; 288 * 96]) {
+    for (index, (pixel, mask)) in dst.iter_mut().zip(OUTLINE).enumerate() {
+        let opacity = (u32::from(*mask) * 160 / 138).min(160);
+        *pixel = opacity << 24;
+        if opacity == 0 {
+            continue;
+        }
+        let (x, y) = (index % 288, index / 288);
+        let left = x / 4;
+        let right = (left + 1).min(71);
+        let bottom = (y / 4 + 1).min(23);
+        let (u, v) = ((x % 4) as u32, (y % 4) as u32);
+        for shift in [0, 8, 16] {
+            let mix_row = |row: usize| {
+                let value = |col: usize| (samples[72 * row + col] >> shift) & 255u32;
+                (4 - u) * value(left) + u * value(right)
+            };
+            let channel: u32 = ((4 - v) * mix_row(y / 4) + v * mix_row(bottom)) >> 4;
+            *pixel |= (channel * opacity / 255u32) << shift;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_states_decode_and_backdrop_preserves_premultiplied_edges() {
+        let mut bytes = [0; 110592];
+        for source in COMPRESSED {
+            assert!(unpack(source, &mut bytes));
+            assert!(bytes
+                .chunks_exact(4)
+                .all(|p| p[..3].iter().all(|c| *c <= p[3])));
+        }
+        let mut result = [0; 288 * 96];
+        selector_glass(&[0x00ff_8040; 72 * 24], &mut result);
+        assert_eq!(result[0], 0);
+        assert!(result.iter().any(|&pixel| pixel == 0xa0a0_5028));
+        assert!(result
+            .iter()
+            .any(|&pixel| (1..160).contains(&(pixel >> 24))));
+        for (pixel, alpha) in result.iter().zip(OUTLINE) {
+            assert_eq!(pixel >> 24, (u32::from(*alpha) * 160 / 138).min(160));
+        }
+    }
 }

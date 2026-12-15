@@ -14,7 +14,7 @@
 use core::ffi::c_void;
 pub mod floating;
 mod selector;
-pub use selector::layout_selector;
+pub use selector::{layout_selector, selector_glass};
 
 pub mod motion;
 mod scroll_indicator;
