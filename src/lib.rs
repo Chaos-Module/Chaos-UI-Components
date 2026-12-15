@@ -13,6 +13,8 @@
 
 use core::ffi::c_void;
 pub mod floating;
+mod editor;
+pub use editor::{edit_button, DropTarget, EditCard, EditKind, EDIT_BUTTON_HEIGHT, EDIT_GAP};
 mod selector;
 pub use selector::{layout_selector, selector_glass};
 
