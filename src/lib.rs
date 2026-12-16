@@ -1399,6 +1399,14 @@ fn native_line_end(value: &str, font_size: i32, width: i32) -> usize {
 }
 
 fn card_line_end(value: &str, font_size: i32, width: i32) -> usize {
+    // The 28px MiSans value line fits ten full-width glyphs on P67.
+    // Dotted identifiers have narrow stops and stems. Keep the conservative
+    // title and path metrics for other content and never truncate an ID.
+    let identifier = font_size == INFO_VALUE_SIZE
+        && value.contains('.')
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'));
     let limit = width * 20;
     let mut width = 0;
     let mut separator = None;
@@ -1406,6 +1414,15 @@ fn card_line_end(value: &str, font_size: i32, width: i32) -> usize {
         // MiSans Medium parentheses advance 0.321 em. Round up to 7/20
         // so a closing parenthesis can share the line with the title.
         width += match character {
+            '\u{3001}'..='\u{303f}' | '\u{4e00}'..='\u{9fff}' | '\u{ff01}'..='\u{ff5e}'
+                if font_size == INFO_VALUE_SIZE =>
+            {
+                20
+            }
+            '.' | 'i' | 'j' | 'l' | 'I' if identifier => 6,
+            'm' | 'w' if identifier => 19,
+            'f' | 'r' | 't' if identifier => 9,
+            'a'..='z' if identifier => 12,
             'i' | 'j' | 'l' | 'I' | '.' | ',' | ':' | ';' | '!' | '|' | '\'' => 8,
             ' ' | '-' | '_' | '/' | '\\' | 'f' | 'r' | 't' => 10,
             '(' | ')' => 7,
@@ -1881,6 +1898,34 @@ mod wrapping_tests {
             let displayed = core::str::from_utf8(&text.bytes[..end]).unwrap();
             assert_eq!(displayed.replace('\n', ""), input.replace('\n', ""));
             assert!(text.lines >= input.lines().count() as u16);
+        }
+    }
+    #[test]
+    fn status_and_info_values_use_the_full_card_width() {
+        for value in [
+            "org.tests.labelid",
+            "com.timer.reading",
+            "音乐、视频和其他内容",
+        ] {
+            let bytes = std::format!("{value}\0");
+            let text = wrap_card_text(bytes.as_bytes(), INFO_VALUE_SIZE).unwrap();
+            assert_eq!(text.lines, 1, "{value}");
+            assert_eq!(&text.bytes[..value.len()], value.as_bytes());
+        }
+        for value in [
+            "com.vendor.mmmmmmmmmmmmmmm",
+            "应用程序使用详情和今日活动数据记录",
+        ] {
+            let bytes = std::format!("{value}\0");
+            let text = wrap_card_text(bytes.as_bytes(), INFO_VALUE_SIZE).unwrap();
+            assert!(text.lines >= 2);
+            let end = text.bytes.iter().position(|&b| b == 0).unwrap();
+            assert_eq!(
+                core::str::from_utf8(&text.bytes[..end])
+                    .unwrap()
+                    .replace('\n', ""),
+                value
+            );
         }
     }
     #[test]
