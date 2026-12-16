@@ -129,3 +129,55 @@ mod tests {
         assert_eq!(info_card_height(1) + 75, 187);
     }
 }
+
+/// A state row keeps the same text metrics, wrapping and callbacks as ordinary
+/// information cards. On strong backgrounds, the second line stays legible.
+pub unsafe fn tinted_info_card(
+    b: &Backend,
+    parent: *mut c_void,
+    spec: InfoCardSpec<'_>,
+    kind: ButtonKind,
+    on_click: Option<Click>,
+) -> Option<(InfoCard, i32)> {
+    let (card, h) = wrapping_info_card(b, parent, spec, on_click)?;
+    if card.surface.is_null() || card.title.is_null() || card.value.is_null() {
+        return None;
+    }
+    if kind != ButtonKind::Secondary {
+        (b.object_set_bg)(card.surface, button_color(kind));
+        (b.label_set_color)(card.value, THEME.text);
+    }
+    Some((card, h))
+}
+
+/// Three-line version of the About brand card (787:119). The shared logo
+/// descriptor remains owned by the caller. All strings are NUL terminated.
+pub unsafe fn edition_brand_card(
+    b: &Backend,
+    images: &ImageBackend,
+    parent: *mut c_void,
+    y: i32,
+    logo: *const c_void,
+    lines: [&[u8]; 3],
+) -> Option<*mut c_void> {
+    if logo.is_null() || lines.iter().any(|s| s.last() != Some(&0)) {
+        return None;
+    }
+    let outer = about_brand_card(b, images, parent, y, logo, lines[0], lines[1]);
+    if outer.is_null() {
+        return None;
+    }
+    let version = label(
+        b,
+        outer,
+        LabelSpec {
+            text: lines[2],
+            size: THEME.font_body,
+            color: THEME.text_dim,
+            x: 20,
+            y: 126,
+            ..Default::default()
+        },
+    );
+    (!version.is_null()).then_some(outer)
+}

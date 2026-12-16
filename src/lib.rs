@@ -3804,7 +3804,7 @@ pub unsafe fn action_pair(
 }
 
 mod status;
-pub use status::{styled_action_pair, status_card, StatusCard};
+pub use status::{edition_brand_card, status_card, styled_action_pair, tinted_info_card, StatusCard};
 
 /// Figma 80:1363. One lower switch or two mutually exclusive choices.
 /// Strings are borrowed NUL-terminated UTF-8. Callbacks belong to the page.
