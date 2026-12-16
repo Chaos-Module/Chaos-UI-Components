@@ -3798,37 +3798,13 @@ pub unsafe fn action_pair(
     on_left: Option<unsafe extern "C" fn(*mut c_void)>,
     on_right: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> [Button; 2] {
-    [
-        button_with_font(
-            b,
-            parent,
-            ButtonSpec {
-                x: 6,
-                y,
-                w: 157,
-                h: 74,
-                kind: ButtonKind::Secondary,
-                text: left,
-            },
-            32,
-            on_left,
-        ),
-        button_with_font(
-            b,
-            parent,
-            ButtonSpec {
-                x: 173,
-                y,
-                w: 157,
-                h: 74,
-                kind: ButtonKind::Secondary,
-                text: right,
-            },
-            32,
-            on_right,
-        ),
-    ]
+    styled_action_pair(
+        b, parent, y, [left, right], [ButtonKind::Secondary; 2], [on_left, on_right],
+    )
 }
+
+mod status;
+pub use status::{styled_action_pair, status_card, StatusCard};
 
 /// Figma 80:1363. One lower switch or two mutually exclusive choices.
 /// Strings are borrowed NUL-terminated UTF-8. Callbacks belong to the page.
