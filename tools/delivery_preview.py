@@ -8,11 +8,11 @@ from PIL import Image, ImageDraw, ImageFont
 COMPONENT = Path(__file__).resolve().parents[1] / "lua" / "delivery.lua"
 
 
-def layout(spec):
+def layout(spec, *, confirm=False):
     """Collect the same objects the Lua component would submit to LVGL."""
     lua = LuaRuntime()
     capture = lua.eval("""
-    function(mount, spec)
+    function(mount, spec, confirm)
       local items = {}
       local function make(parent, style)
         local obj = {parent=parent, style=style}
@@ -24,24 +24,36 @@ def layout(spec):
         items[#items+1]=obj
         return obj
       end
-      local lv = {Object=make, Label=make, OPA=tonumber, Font=function(_,px) return px end,
+      local lv = {Object=make, Label=make, Image=make, OPA=tonumber, Font=function(_,px) return px end,
         ALIGN={CENTER=1}, FLAG={SCROLLABLE=1, CLICKABLE=2, EVENT_BUBBLE=3}}
-      mount(lv, function() return true end, spec, function() error("preview touched") end)
+      local open
+      mount(lv, function(_, node, action)
+        if node.style.y==402 then open=action end
+        return true
+      end, spec, function() error("preview touched") end)
+      if confirm then open() end
       return items
     end
     """)
-    items = capture(lua.execute(COMPONENT.read_text(encoding="utf-8")), lua.table_from(spec))
+    items = capture(lua.execute(COMPONENT.read_text(encoding="utf-8")), lua.table_from(spec), confirm)
     return [items[i] for i in range(1, len(items) + 1)]
 
 
-def render(spec, font_path):
-    nodes = layout(spec)
+def render(spec, font_path, *, confirm=False):
+    nodes = layout(spec, confirm=confirm)
     root = nodes[0].style
     canvas = Image.new("RGB", (root.w, root.h))
     draw = ImageDraw.Draw(canvas)
     for node in nodes:
         style = node.style
+        if node.parent and node.parent.style.y >= root.h:
+            continue
+        if style.src:
+            canvas.paste(confirmation())
+            continue
         if style.text is None:
+            if not style.bg_opa or style.y >= root.h:
+                continue
             rect = (style.x, style.y, style.x + style.w - 1, style.y + style.h - 1)
             draw.rounded_rectangle(rect, style.radius, fill=f"#{style.bg_color:06x}")
             continue
