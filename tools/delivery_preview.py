@@ -57,3 +57,30 @@ def render(spec, font_path):
             anchor = "lm"
         draw.text(position, style.text, font=font, fill=f"#{style.text_color:06x}", anchor=anchor)
     return canvas
+
+
+def confirmation():
+    """P67 confirmation background. The Lua panel owns all live text and taps."""
+    image = Image.new("RGB", (336*4, 480*4))
+    draw = ImageDraw.Draw(image)
+    def rect(bounds, radius, color):
+        draw.rounded_rectangle(tuple(v*4 for v in bounds), radius*4, fill=color)
+
+    def stroke(points, width, color):
+        draw.line([(4*x, 4*y) for x, y in points], fill=color, width=4*width, joint="curve")
+        for x, y in points:
+            r = width*2
+            draw.ellipse((4*x-r, 4*y-r, 4*x+r, 4*y+r), fill=color)
+
+    def trash(x, y, scale, color):
+        for points in [[(-23,-15),(23,-15)], [(-11,-15),(-9,-27),(9,-27),(12,-15)],
+                       [(-19,-14),(-17,22),(-15,24),(15,24),(17,22),(19,-14)]]:
+            stroke([(x+a*scale,y+b*scale) for a,b in points], round(6*scale), color)
+    for x, border, fill in [(6,"#333333","#222222"),(258,"#fa3030","#dd141b")]:
+        rect((x,6,x+72,78),36,border)
+        rect((x+3,9,x+69,75),33,fill)
+    stroke([(45,32),(35,42),(45,52)],6,"white")
+    trash(294,42,0.53,"white")
+    rect((104,146,232,274),40,"#262626")
+    trash(168,211,1,"#a8a8a8")
+    return image.resize((336,480), Image.Resampling.LANCZOS)

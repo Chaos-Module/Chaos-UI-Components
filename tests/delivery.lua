@@ -12,9 +12,18 @@ local function create(p, style)
 end
 local lv={Object=create,Label=create,OPA=tonumber,Font=function(_,s) return s end,
   FLAG={SCROLLABLE=1,CLICKABLE=2,EVENT_BUBBLE=3},ALIGN={CENTER=9},EVENT={CLICKED=7}}
-local r=mount(lv,bind,{title="a",product="b",caption="c",target="d",initial="e",action="f"},
-  function(show,enabled) clicks=clicks+1;show("ok");enabled(false) end)
-assert(r[2] and not r[1] and nodes[3].style.y==86 and nodes[6].style.y==206)
-assert(nodes[9].style.h==106 and nodes[9][2] and not nodes[10][2])
-nodes[9].click()
-assert(clicks==1 and nodes[8].style.text=="ok" and not nodes[9][2])
+lv.Image=create
+local root,tick=mount(lv,bind,{clock="09:28",title="a",product="b",caption="c",target="d",
+  initial="e",action="f",remove="g",heading="h",question="i",warning="j"},
+  function(show,enabled,remove) assert(remove);clicks=clicks+1;show("ok");enabled(false) end)
+local function tap(x,y)
+  for _,n in ipairs(nodes) do
+    if n.click and n.style.x==x and n.style.y==y then return n.click() end
+  end
+  error("missing control")
+end
+assert(root[2] and not root[1])
+tap(6,402);tick("09:29");tap(6,324);tap(6,6);tap(258,6)
+assert(clicks==0 and nodes[2].style.y==0)
+tap(6,402);tap(258,6);tap(258,6);tap(6,402)
+assert(clicks==1 and nodes[2].style.y==0 and nodes[3].style.text=="09:29")
