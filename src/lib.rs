@@ -777,6 +777,24 @@ unsafe fn action_card_title(
     (surface, text)
 }
 
+/// Fixed menu labels have a 20px left inset and may use the final 16px
+/// inset for nine full-width characters. Keep arbitrary prose on the normal
+/// wrapping path and never shorten a label to make it fit.
+pub unsafe fn menu_action_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> (*mut c_void, i32) {
+    if let Some(text) = title.strip_suffix(&[0]).and_then(|t| core::str::from_utf8(t).ok()) {
+        if !text.contains('\n') && native_line_end(text, THEME.font_card, THEME.card_w - 36) == text.len() {
+            return (action_card(b, parent, y, title, on_click), 106);
+        }
+    }
+    wrapping_action_card(b, parent, y, title, on_click)
+}
+
 /// Lay out dynamic one-title rows using the same card padding as InfoCard.
 pub unsafe fn wrapping_action_card(
     b: &Backend,
