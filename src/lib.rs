@@ -986,6 +986,33 @@ pub unsafe fn toggle_card(
     toggle_card_at_height(b, parent, y, 106, title, on, on_click)
 }
 
+const TOGGLE_TEXT_WIDTH: i32 = THEME.card_w - 128;
+
+/// Use a measured caption width when the content comes from an external
+/// catalog. The returned height includes all lines, excluding the row gap.
+pub unsafe fn wrapping_toggle_card(
+    b: &Backend,
+    parent: *mut c_void,
+    y: i32,
+    title: &[u8],
+    on: bool,
+    on_click: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> Option<(ToggleCard, i32)> {
+    let wrapped = wrap_card_text_width(title, THEME.font_card, TOGGLE_TEXT_WIDTH)?;
+    let text_h = i32::from(wrapped.lines) * INFO_TITLE_LINE;
+    let height = (text_h + 28).max(106);
+    let (surface, caption) = action_card_title(
+        b, parent, y, height, &wrapped.bytes, THEME.surface, on_click,
+    );
+    if surface.is_null() || caption.is_null() {
+        return None;
+    }
+    (b.object_set_size)(caption, TOGGLE_TEXT_WIDTH, text_h);
+    (b.object_align)(caption, ALIGN_LEFT_MID, 20, 0);
+    let switch = Some(toggle_control(b, surface, height, on));
+    Some((ToggleCard { surface, switch }, height))
+}
+
 /// Compact switch card from ChaosConnect (Figma 2:208).
 pub unsafe fn compact_toggle_card(
     b: &Backend,
@@ -1011,19 +1038,13 @@ unsafe fn toggle_card_at_height(
     let switch = if surface.is_null() {
         None
     } else {
-        Some(switch_geometry(
-            b,
-            surface,
-            THEME.card_w - 96,
-            (height - 46) / 2,
-            on,
-            76,
-            46,
-            36,
-            5,
-        ))
+        Some(toggle_control(b, surface, height, on))
     };
     ToggleCard { surface, switch }
+}
+
+unsafe fn toggle_control(b: &Backend, surface: *mut c_void, height: i32, on: bool) -> Switch {
+    switch_geometry(b, surface, THEME.card_w - 96, (height - 46) / 2, on, 76, 46, 36, 5)
 }
 
 pub const RADIO_CARD_STEP: i32 = 116;
@@ -1031,8 +1052,24 @@ const RADIO_TEXT_WIDTH: i32 = THEME.card_w - 88; // 20px padding + 12px gap + 36
 
 /// Keep the same text width in both states so selecting a row never reflows it.
 pub fn radio_card_height(title: &[u8]) -> i32 {
+    radio_caption(title).map_or(106, |text| {
+        if text.lines == 2 && title.contains(&b'\n') {
+            149
+        } else {
+            (i32::from(text.lines) * 42 + 48).max(106)
+        }
+    })
+}
+
+fn radio_caption(title: &[u8]) -> Option<CardText> {
+    // Seven full-width characters fit between the inset and the mark.
+    // Preserve conservative metrics for arbitrary Latin product names.
+    if title.strip_suffix(&[0]).and_then(|t| core::str::from_utf8(t).ok())
+        .is_some_and(|s| s.chars().all(|c| matches!(c, '\u{4e00}'..='\u{9fff}' | ':' | '：' | '\n')))
+    {
+        return wrap_measured_text(title, THEME.font_card, RADIO_TEXT_WIDTH, native_line_end);
+    }
     wrap_card_text_width(title, THEME.font_card, RADIO_TEXT_WIDTH)
-        .map_or(106, |t| (i32::from(t.lines) * 42 + 48).max(106))
 }
 
 /// Single-choice card from the system-version selection frame (Figma 44:1208).
@@ -1068,7 +1105,7 @@ unsafe fn radio_surface(
     title: &[u8],
     on_click: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
-    let Some(text) = wrap_card_text_width(title, THEME.font_card, RADIO_TEXT_WIDTH) else {
+    let Some(text) = radio_caption(title) else {
         return core::ptr::null_mut();
     };
     let height = radio_card_height(title);
@@ -1864,6 +1901,15 @@ mod wrapping_tests {
             )
         );
         assert_eq!(RADIO_TEXT_WIDTH + 12 + 36 + 40, THEME.card_w);
+    }
+    #[test]
+    fn explicit_choice_lines_and_catalog_names_reserve_control_space() {
+        assert_eq!(radio_card_height("甲乙丙丁戊己庚\0".as_bytes()), 106);
+        assert_eq!(radio_card_height("甲乙:丙丁戊己\n甲乙丙丁\0".as_bytes()), 149);
+        let title = "很长的快应用名称不会盖住开关\0".as_bytes();
+        let text = wrap_card_text_width(title, THEME.font_card, TOGGLE_TEXT_WIDTH).unwrap();
+        assert!(text.lines >= 2);
+        assert_eq!(20 + TOGGLE_TEXT_WIDTH + 12 + 76 + 20, THEME.card_w);
     }
     #[test]
     fn radio_titles_grow_without_clipping_or_using_indicator_space() {
