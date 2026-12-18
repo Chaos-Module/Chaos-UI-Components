@@ -37,6 +37,11 @@ return function(lvgl, parent, spec)
       shown = shown + math.max(1, math.ceil((target - shown) / 3))
       paint()
     end,
+    dismiss = function()
+      shown, target = 0, 0
+      rail:add_flag(lvgl.FLAG.HIDDEN)
+      paint()
+    end,
     finish = function(ok)
       shown = ok and spec.w or target
       fill:set { bg_color = ok and spec.active or spec.error }
