@@ -874,6 +874,27 @@ pub unsafe fn viewer_text(
     (surface, height)
 }
 
+/// Figma 803:71. Preserve native pixels and let drags reach the scrolling page.
+pub unsafe fn centered_image(
+    b: &Backend,
+    images: &ImageBackend,
+    parent: *mut c_void,
+    y: i32,
+    source: *const c_void,
+    side: i32,
+) -> *mut c_void {
+    if parent.is_null() || source.is_null() || side <= 0 {
+        return core::ptr::null_mut();
+    }
+    let image = (images.create)(parent, source);
+    if !image.is_null() {
+        (b.object_set_size)(image, side, side);
+        (b.object_align)(image, ALIGN_TOP_MID, 0, y);
+        (b.object_clear_flag)(image, FLAG_CLICKABLE | FLAG_SCROLLABLE);
+    }
+    image
+}
+
 pub unsafe fn viewer_image(
     b: &Backend,
     images: &ImageBackend,
