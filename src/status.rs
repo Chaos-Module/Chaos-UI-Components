@@ -60,6 +60,16 @@ pub struct StatusCard<'a> {
     pub actions: [Option<Click>; 2],
 }
 
+const STATUS_ACTION_HEIGHT: i32 = 75;
+
+/// Reserve the exact space of a status card before its widgets are mounted.
+/// Share the wrapping and line heights used by retained_info_card.
+pub fn status_card_height(title: &[u8], value: &[u8]) -> Option<i32> {
+    let title_lines = wrap_card_text(title, INFO_TITLE_SIZE)?.lines;
+    let value_lines = wrap_card_text(value, INFO_VALUE_SIZE)?.lines;
+    Some(info_height(title_lines, value_lines) + STATUS_ACTION_HEIGHT)
+}
+
 /// The inset row grows down with wrapped metadata. A child action must
 /// never dispatch the outer action on the same press.
 pub unsafe fn status_card(
@@ -75,7 +85,7 @@ pub unsafe fn status_card(
     if outer.is_null() || info.title.is_null() || info.value.is_null() {
         return None;
     }
-    let height = content_h + 75;
+    let height = content_h + STATUS_ACTION_HEIGHT;
     (b.object_set_size)(outer, THEME.card_w, height);
     if spec.selected {
         (b.object_set_bg)(outer, BLUE);
@@ -117,6 +127,15 @@ pub unsafe fn status_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reserved_height_includes_wrapped_title_and_subtitle() {
+        assert_eq!(status_card_height(b"Clock\0", b"clock.app\0"), Some(187));
+        assert_eq!(status_card_height("时\n钟\0".as_bytes(), b"a\nb\0"),
+            Some(info_card_height(2) + INFO_TITLE_LINE + STATUS_ACTION_HEIGHT));
+        assert_eq!(status_card_height(b"missing terminator", b"abc\0"), None);
+        assert_eq!(status_card_height(b"a\0", b"\xff\0"), None);
+    }
+
     #[test]
     fn paired_buttons_fit_both_displays() {
         assert_eq!(columns(324, 9), [(9, 148), (167, 148)]);

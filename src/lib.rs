@@ -1575,9 +1575,13 @@ pub struct RetainedInfoCard {
     value_lines: u16,
 }
 
+fn info_height(title_lines: u16, value_lines: u16) -> i32 {
+    info_card_height(value_lines) + INFO_TITLE_LINE * (i32::from(title_lines) - 1)
+}
+
 impl RetainedInfoCard {
     pub fn occupied_height(&self) -> i32 {
-        info_card_height(self.value_lines) + INFO_TITLE_LINE * (self.title_lines as i32 - 1)
+        info_height(self.title_lines, self.value_lines)
     }
 
     pub unsafe fn set_value(&mut self, b: &Backend, value: &[u8]) -> bool {
@@ -3936,7 +3940,9 @@ pub unsafe fn action_pair(
 }
 
 mod status;
-pub use status::{edition_brand_card, status_card, styled_action_pair, tinted_info_card, StatusCard};
+pub use status::{
+    edition_brand_card, status_card, status_card_height, styled_action_pair, tinted_info_card, StatusCard,
+};
 
 /// Figma 80:1363. One lower switch or two mutually exclusive choices.
 /// Strings are borrowed NUL-terminated UTF-8. Callbacks belong to the page.
